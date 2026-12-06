@@ -197,7 +197,8 @@ core/      model.c chipfile.c elaborate.c router.c
            era.c milestone.c testbench.c savestate.c
            career.c jobs.c sheet.c office.c handwriting.c
 api/       commands.c protocol_jsonl.c mcp.c net_listen.c
-gui/       main.c canvas.c panels.c devices_view.c waveform.c sound.c ...
+app/       main.c (the single binary: argument parsing and mode selection)
+gui/       canvas.c panels.c devices_view.c waveform.c sound.c ...
 data/      eras/  milestones/  datasheets/  fonts/
 third_party/  cJSON, stb_image_write, miniz, (Nuklear or microui), stb_truetype
 tests/     unit/  circuits/  perf/

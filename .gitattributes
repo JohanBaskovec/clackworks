@@ -1,0 +1,4 @@
+* text=auto
+
+# Protocol test files are compared byte for byte: keep LF on every platform.
+tests/protocol/* text eol=lf

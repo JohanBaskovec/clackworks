@@ -1,0 +1,8 @@
+/* One function per test suite; add new suites here and in test_main.c. */
+#ifndef CLACK_TEST_SUITES_H
+#define CLACK_TEST_SUITES_H
+
+void suite_commands(void);
+void suite_jsonl(void);
+
+#endif

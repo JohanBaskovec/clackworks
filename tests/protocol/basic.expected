@@ -1,0 +1,9 @@
+{"id":1,"ok":true,"result":{"name":"clackworks","version":"@VERSION@","protocol":1}}
+{"id":"two","ok":true,"result":{"name":"clackworks","version":"@VERSION@","protocol":1}}
+{"id":3,"ok":false,"error":{"code":"unknown_command","message":"unknown command 'sim.warp' (commands.list lists them)","where":"cmd"}}
+{"id":4,"ok":false,"error":{"code":"invalid_args","message":"protocol.info does not take an argument named 'verbose'","where":"args.verbose"}}
+{"id":5,"ok":false,"error":{"code":"invalid_request","message":"a request needs a \"cmd\" string naming the command","where":"cmd"}}
+{"id":6,"ok":false,"error":{"code":"invalid_request","message":"unknown request field 'argz' (expected id, cmd, args)","where":"argz"}}
+{"id":null,"ok":false,"error":{"code":"invalid_request","message":"a request must be a JSON object"}}
+{"id":null,"ok":false,"error":{"code":"parse_error","message":"the line is not valid JSON (near byte 15)"}}
+{"id":null,"ok":true,"result":{"name":"clackworks","version":"@VERSION@","protocol":1}}

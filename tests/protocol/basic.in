@@ -1,0 +1,10 @@
+{"id": 1, "cmd": "protocol.info"}
+
+{"id": "two", "cmd": "protocol.info", "args": {}}
+{"id": 3, "cmd": "sim.warp"}
+{"id": 4, "cmd": "protocol.info", "args": {"verbose": true}}
+{"id": 5}
+{"id": 6, "cmd": "protocol.info", "argz": {}}
+[1, 2, 3]
+{"id": 8, "cmd":
+{"cmd": "protocol.info"}

@@ -1,0 +1,107 @@
+# Clackworks — top-level build.
+#
+# Targets:
+#   clack_core   libclack: the simulator and game rules (pure C17, no SDL)
+#   clack_api    the command layer shared by headless mode, MCP and the GUI
+#   clackworks   the single game binary
+#   unit_tests   unit-test runner (see tests/)
+
+cmake_minimum_required(VERSION 3.21)
+
+project(clackworks
+    VERSION 0.0.1
+    DESCRIPTION "A game about building computers from relays upward"
+    LANGUAGES C)
+
+set(CMAKE_C_STANDARD 17)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
+endif()
+
+option(CLACK_WERROR     "Treat compiler warnings as errors"            OFF)
+option(CLACK_SANITIZE   "Build with AddressSanitizer and UBSan (GCC/Clang)" OFF)
+option(CLACK_BUILD_TESTS "Build the test suite"                        ON)
+
+# ---------------------------------------------------------------------------
+# Warnings and sanitizers, applied to our own targets only (not third_party).
+
+add_library(clack_warnings INTERFACE)
+if(MSVC)
+    target_compile_options(clack_warnings INTERFACE /W4 /utf-8)
+    # The CRT's "use the _s variant" warnings push non-portable code.
+    target_compile_definitions(clack_warnings INTERFACE _CRT_SECURE_NO_WARNINGS)
+    if(CLACK_WERROR)
+        target_compile_options(clack_warnings INTERFACE /WX)
+    endif()
+else()
+    target_compile_options(clack_warnings INTERFACE
+        -Wall -Wextra -Wpedantic
+        -Wshadow -Wstrict-prototypes -Wmissing-prototypes
+        -Wformat=2 -Wundef -Wcast-align -Wwrite-strings)
+    if(CLACK_WERROR)
+        target_compile_options(clack_warnings INTERFACE -Werror)
+    endif()
+endif()
+
+if(CLACK_SANITIZE)
+    if(MSVC)
+        message(WARNING "CLACK_SANITIZE is only supported with GCC and Clang; ignoring")
+    else()
+        set(_clack_san -fsanitize=address,undefined -fno-omit-frame-pointer
+                       -fno-sanitize-recover=undefined)
+        add_compile_options(${_clack_san})
+        add_link_options(${_clack_san})
+    endif()
+endif()
+
+# ---------------------------------------------------------------------------
+# Version header, generated from project(VERSION ...).
+
+configure_file(core/version.h.in ${CMAKE_BINARY_DIR}/generated/clack/version.h @ONLY)
+
+# ---------------------------------------------------------------------------
+# Third-party code (vendored, built without our strict warnings).
+
+add_library(cjson STATIC third_party/cjson/cJSON.c)
+target_include_directories(cjson PUBLIC third_party/cjson)
+
+# ---------------------------------------------------------------------------
+# libclack
+
+add_library(clack_core STATIC
+    core/version.c)
+target_include_directories(clack_core PUBLIC
+    core
+    ${CMAKE_BINARY_DIR}/generated)
+target_link_libraries(clack_core PRIVATE clack_warnings)
+
+# ---------------------------------------------------------------------------
+# Command layer
+
+add_library(clack_api STATIC
+    api/error.c
+    api/session.c
+    api/commands.c
+    api/protocol_jsonl.c)
+target_include_directories(clack_api PUBLIC api)
+target_link_libraries(clack_api
+    PUBLIC  clack_core cjson
+    PRIVATE clack_warnings)
+
+# ---------------------------------------------------------------------------
+# The game binary
+
+add_executable(clackworks app/main.c)
+target_link_libraries(clackworks PRIVATE clack_api clack_warnings)
+
+# ---------------------------------------------------------------------------
+# Tests
+
+if(CLACK_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
