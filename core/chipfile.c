@@ -277,7 +277,7 @@ static bool parse_part(Parser *ps, char **tok, uint32_t n)
             ok = parse_point(ps, val, &part.at);
             part.placed = true;
         } else if (strcmp(key, "rot") == 0) {
-            uint32_t r;
+            uint32_t r = 0;
             ok = parse_uint_arg(ps, "rot", val, 0, 3, &r);
             part.rot = (uint8_t)r;
         } else if (strcmp(key, "w") == 0) {

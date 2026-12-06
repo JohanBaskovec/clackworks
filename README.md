@@ -36,6 +36,18 @@ JSON response per line on stdout (design.md §11):
 echo '{"id":1,"cmd":"commands.list"}' | ./build/debug/clackworks --headless
 ```
 
+A short session: write a chip as `.chip` text, put it on the bench, drive it
+and read it back (tests/protocol/design.in is a longer one).
+
+```
+{"id":1,"cmd":"chip.write","args":{"text":"chip INV\n  pin in A\n  pin out Y\n  part VDD v\n  part GND g\n  part PMOS p\n  part NMOS n\n  net a = A, p.G, n.G\n  net y = Y, p.B, n.A\n  net vdd = v.P, p.A\n  net gnd = g.P, n.B\nend\n"}}
+{"id":2,"cmd":"sim.open","args":{"chip":"INV"}}
+{"id":3,"cmd":"power.on"}
+{"id":4,"cmd":"probe.pins.set","args":{"pins":{"A":1}}}
+{"id":5,"cmd":"sim.run","args":{"settle":true}}
+{"id":6,"cmd":"probe.read","args":{"path":"Y"}}
+```
+
 ## Layout
 
 | Folder | Contents |

@@ -1,0 +1,43 @@
+{"id":1,"ok":true,"result":{"top":null,"timing":"unit","seed":1,"hardware_seed":1}}
+{"id":2,"ok":true,"result":{"chips":[{"name":"INV","created":true,"errors":0,"warnings":0,"diagnostics":[]},{"name":"NAND2","created":true,"errors":0,"warnings":0,"diagnostics":[]}]}}
+{"id":3,"ok":true,"result":{"chips":[{"name":"AND2","created":true,"errors":0,"warnings":1,"diagnostics":[{"severity":"warning","code":"unconnected_pin","message":"pin Y of chip AND2 connects to nothing inside the chip","where":"top","chip":"AND2","line":4}]}]}}
+{"id":4,"ok":true,"result":{"chips":[{"name":"AND2","form":"board","integrated":false,"pins":3,"parts":2,"wires":0,"nets":3},{"name":"INV","form":"board","integrated":false,"pins":2,"parts":4,"wires":0,"nets":4},{"name":"NAND2","form":"board","integrated":false,"pins":3,"parts":6,"wires":0,"nets":6}]}}
+{"id":5,"ok":true,"result":{"name":"AND2","text":"# clackworks chip v1\nchip AND2\n  form board\n  pin in A width 1 side left\n  pin in B width 1 side left\n  pin out Y width 1 side right\n  part chip:INV inv\n  part chip:NAND2 nand\n  net a = A, nand.A\n  net b = B, nand.B\n  net n = inv.A, nand.Y\nend\n"}}
+{"id":6,"ok":true,"result":{"chip":"AND2","powered":false,"time":0,"time_text":"0ps","board":false,"nodes":8,"relays":0,"lamps":0,"warnings":1,"pins":[{"name":"A","dir":"in","width":1},{"name":"B","dir":"in","width":1},{"name":"Y","dir":"out","width":1}]}}
+{"id":7,"ok":true,"result":{"chip":"AND2","errors":0,"warnings":1,"diagnostics":[{"severity":"warning","code":"unconnected_pin","message":"pin Y of chip AND2 connects to nothing inside the chip","where":"top","chip":"AND2","line":4}],"runtime":[]}}
+{"id":8,"ok":true,"result":{"chips":[{"name":"AND2","created":false,"errors":0,"warnings":0,"diagnostics":[]}]}}
+{"id":9,"ok":true,"result":{"open":true,"chip":"AND2","powered":false,"time":0,"time_text":"0ps","board":false,"stale":true,"diagnostics":0}}
+{"id":10,"ok":true,"result":{"chip":"AND2","powered":false,"time":0,"time_text":"0ps","board":false,"nodes":7,"relays":0,"lamps":0,"warnings":0,"pins":[{"name":"A","dir":"in","width":1},{"name":"B","dir":"in","width":1},{"name":"Y","dir":"out","width":1}]}}
+{"id":11,"ok":true,"result":{"values":[{"path":"Y","width":1,"value":"x"}],"time":0,"time_text":"0ps"}}
+{"id":12,"ok":true,"result":{"chip":"AND2","powered":true,"time":0,"time_text":"0ps"}}
+{"id":13,"ok":true,"result":{"chip":"AND2","powered":true,"time":0,"time_text":"0ps"}}
+{"id":14,"ok":true,"result":{"chip":"AND2","powered":true,"time":2,"time_text":"2ps","settled":true,"diagnostics":[]}}
+{"id":15,"ok":true,"result":{"values":[{"path":"Y","width":1,"value":1},{"path":"top/n","width":1,"value":0},{"path":"nand/mid","width":1,"value":0},{"path":"inv.A","width":1,"value":0}],"time":2,"time_text":"2ps"}}
+{"id":16,"ok":true,"result":{"chip":"AND2","powered":true,"time":2,"time_text":"2ps"}}
+{"id":17,"ok":true,"result":{"chip":"AND2","powered":true,"time":12,"time_text":"12ps","diagnostics":[]}}
+{"id":18,"ok":true,"result":{"values":[{"path":"Y","width":1,"value":0}],"time":12,"time_text":"12ps"}}
+{"id":19,"ok":true,"result":{"nets":[{"path":"top/nand/A","kind":"node","width":1},{"path":"top/nand/B","kind":"node","width":1},{"path":"top/nand/Y","kind":"node","width":1}],"chip":"AND2","total":23}}
+{"id":20,"ok":true,"result":{"name":"and2","chip":"AND2","created":true}}
+{"id":21,"ok":true,"result":{"chip":"AND2","passed":true,"checks":4,"failed":0,"end_time":3,"end_time_text":"3ps","failures":[]}}
+{"id":22,"ok":true,"result":{"chip":"AND2","passed":false,"checks":1,"failed":1,"end_time":2,"end_time_text":"2ps","failures":[{"line":4,"time":2,"time_text":"2ps","signal":"Y","expected":"0","actual":"1"}]}}
+{"id":23,"ok":true,"result":{"tests":[{"name":"and2","chip":"AND2"}]}}
+{"id":24,"ok":true,"result":{"from":"INV","to":"NOT"}}
+{"id":25,"ok":true,"result":{"name":"AND2","text":"# clackworks chip v1\nchip AND2\n  form board\n  pin in A width 1 side left\n  pin in B width 1 side left\n  pin out Y width 1 side right\n  part chip:NOT inv\n  part chip:NAND2 nand\n  net a = A, nand.A\n  net b = B, nand.B\n  net n = inv.A, nand.Y\n  net y = Y, inv.Y\nend\n"}}
+{"id":26,"ok":true,"result":{"name":"NOT","used_by":["AND2"]}}
+{"id":27,"ok":true,"result":{"chip":"AND2","errors":1,"warnings":1,"diagnostics":[{"severity":"error","code":"unknown_chip","message":"part inv is an instance of chip NOT, which doesn't exist","where":"top","chip":"AND2","line":6},{"severity":"warning","code":"unconnected_pin","message":"pin Y of chip AND2 connects to nothing inside the chip","where":"top","chip":"AND2","line":4}]}}
+{"id":28,"ok":false,"error":{"code":"design_errors","message":"chip AND2 has 1 error(s) (inspect.diagnostics lists them); first: part inv is an instance of chip NOT, which doesn't exist","where":"top"}}
+{"id":29,"ok":true,"result":{"name":"PANEL","form":"panel"}}
+{"id":30,"ok":false,"error":{"code":"already_exists","message":"there is already a chip named PANEL","where":"args.name"}}
+{"id":31,"ok":true,"result":{"chips":[{"name":"T","created":true,"errors":0,"warnings":2,"diagnostics":[{"severity":"warning","code":"unconnected_pin","message":"pin A of chip T connects to nothing inside the chip","where":"top","chip":"T","line":2},{"severity":"warning","code":"unconnected_pin","message":"pin Y of chip T connects to nothing inside the chip","where":"top","chip":"T","line":3}]}]}}
+{"id":32,"ok":true,"result":{"wire":{"points":["0,4","0,5","20,5","20,4"],"width":1}}}
+{"id":33,"ok":false,"error":{"code":"not_found","message":"chip T has no placed pin k.NO9 (give \"part.pin\" or a chip pin; both ends need positions)","where":"args.to"}}
+{"id":34,"ok":true,"result":{"pins":[{"name":"A","dir":"in","width":1,"side":"left","at":"0,4"},{"name":"Y","dir":"out","width":1,"side":"right","at":"20,4"}],"parts":[{"name":"k","kind":"RELAY","at":"8,2","rot":0,"mirror":false,"poles":1,"pins":[{"name":"C1","dir":"inout","width":1,"at":"8,2"},{"name":"C2","dir":"inout","width":1,"at":"8,4"},{"name":"COM1","dir":"inout","width":1,"at":"14,2"},{"name":"NO1","dir":"inout","width":1,"at":"14,3"},{"name":"NC1","dir":"inout","width":1,"at":"14,4"}]}],"chip":"T"}}
+{"id":35,"ok":false,"error":{"code":"syntax_error","message":"a RELAY part has no option 'w'","where":"text:3"}}
+{"id":36,"ok":false,"error":{"code":"not_found","message":"there is no chip named NOPE (chip.list lists them)","where":"args.name"}}
+{"id":37,"ok":false,"error":{"code":"invalid_args","message":"'name' must be a name: a letter or _, then letters, digits or _, at most 63 characters","where":"args.name"}}
+{"id":38,"ok":false,"error":{"code":"invalid_args","message":"'ticks' must be a whole number from 0 to 9007199254740992","where":"args.ticks"}}
+{"id":39,"ok":false,"error":{"code":"invalid_args","message":"'time' must be a time: ticks, or a number with ps, ns, us, ms or s","where":"args.time"}}
+{"id":40,"ok":true,"result":{}}
+{"id":41,"ok":false,"error":{"code":"no_simulation","message":"no chip is open on the bench (sim.open opens one)"}}
+{"id":42,"ok":false,"error":{"code":"no_project_path","message":"the project has no folder yet: give 'path' to save it somewhere","where":"args.path"}}
+{"id":43,"ok":true,"result":{"path":null,"unsaved_changes":true,"chips":4,"tests":1,"top":null,"timing":"unit","seed":1,"hardware_seed":1}}

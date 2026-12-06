@@ -19,6 +19,16 @@
 #define CLACK_ERR_UNKNOWN_COMMAND "unknown_command"  /* no command with that name */
 #define CLACK_ERR_INVALID_ARGS    "invalid_args"     /* arguments missing, unknown or wrong type */
 #define CLACK_ERR_INTERNAL        "internal_error"   /* a bug or out of memory */
+#define CLACK_ERR_NOT_FOUND       "not_found"        /* no chip, test, pin or path by that name */
+#define CLACK_ERR_EXISTS          "already_exists"   /* the name is taken */
+#define CLACK_ERR_SYNTAX          "syntax_error"     /* chip or test text doesn't parse; where = "text:LINE" */
+#define CLACK_ERR_IO              "io_error"         /* a file or folder couldn't be read or written */
+#define CLACK_ERR_NO_PATH         "no_project_path"  /* the project has no folder yet: give one */
+#define CLACK_ERR_NO_SIMULATION   "no_simulation"    /* nothing is open on the bench (sim.open) */
+#define CLACK_ERR_DESIGN          "design_errors"    /* the chip has errors (inspect.diagnostics) */
+#define CLACK_ERR_NOT_ALLOWED     "not_allowed"      /* the game doesn't let anyone do that */
+#define CLACK_ERR_ROUTE           "route_failed"     /* the auto-router found no path */
+#define CLACK_ERR_TEST            "test_error"       /* a test bench couldn't run (not: failed) */
 
 #if defined(__GNUC__) || defined(__clang__)
 #define CLACK_PRINTF(fmt_index, first_arg) __attribute__((format(printf, fmt_index, first_arg)))

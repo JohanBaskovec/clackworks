@@ -1,0 +1,43 @@
+{"id":1,"cmd":"project.settings.set","args":{"timing":"unit"}}
+{"id":2,"cmd":"chip.write","args":{"text":"# a CMOS inverter and a NAND gate\nchip INV\n  pin in A\n  pin out Y\n  part VDD v\n  part GND g\n  part PMOS p\n  part NMOS n\n  net a = A, p.G, n.G\n  net y = Y, p.B, n.A\n  net vdd = v.P, p.A\n  net gnd = g.P, n.B\nend\nchip NAND2\n  pin in A\n  pin in B\n  pin out Y\n  part VDD v\n  part GND g\n  part PMOS p1\n  part PMOS p2\n  part NMOS n1\n  part NMOS n2\n  net a = A, p1.G, n1.G\n  net b = B, p2.G, n2.G\n  net y = Y, p1.B, p2.B, n1.A\n  net mid = n1.B, n2.A\n  net vdd = v.P, p1.A, p2.A\n  net gnd = g.P, n2.B\nend\n"}}
+{"id":3,"cmd":"chip.write","args":{"text":"chip AND2\n  pin in A\n  pin in B\n  pin out Y\n  part chip:NAND2 nand\n  part chip:INV inv\n  net a = A, nand.A\n  net b = B, nand.B\n  net n = nand.Y, inv.A\nend\n"}}
+{"id":4,"cmd":"chip.list"}
+{"id":5,"cmd":"chip.read","args":{"name":"AND2"}}
+{"id":6,"cmd":"sim.open","args":{"chip":"AND2"}}
+{"id":7,"cmd":"inspect.diagnostics"}
+{"id":8,"cmd":"chip.write","args":{"text":"chip AND2\n  pin in A\n  pin in B\n  pin out Y\n  part chip:NAND2 nand\n  part chip:INV inv\n  net a = A, nand.A\n  net b = B, nand.B\n  net n = nand.Y, inv.A\n  net y = inv.Y, Y\nend\n"}}
+{"id":9,"cmd":"sim.status"}
+{"id":10,"cmd":"sim.open","args":{"chip":"AND2"}}
+{"id":11,"cmd":"probe.read","args":{"path":"Y"}}
+{"id":12,"cmd":"power.on"}
+{"id":13,"cmd":"probe.pins.set","args":{"pins":{"A":1,"B":"0b1"}}}
+{"id":14,"cmd":"sim.run","args":{"settle":true}}
+{"id":15,"cmd":"probe.read","args":{"paths":["Y","top/n","nand/mid","inv.A"]}}
+{"id":16,"cmd":"probe.pins.set","args":{"pins":{"B":0}}}
+{"id":17,"cmd":"sim.step","args":{"ticks":10}}
+{"id":18,"cmd":"probe.read","args":{"path":"Y"}}
+{"id":19,"cmd":"inspect.nets","args":{"prefix":"top/nand/","limit":3}}
+{"id":20,"cmd":"test.write","args":{"name":"and2","text":"test AND2\ninputs A B\noutputs Y\n0 0 -> 0\n0 1 -> 0\n1 0 -> 0\n1 1 -> 1\n"}}
+{"id":21,"cmd":"test.run","args":{"name":"and2"}}
+{"id":22,"cmd":"test.run","args":{"text":"test AND2\ninputs A B\noutputs Y\n1 1 -> 0\n"}}
+{"id":23,"cmd":"test.list"}
+{"id":24,"cmd":"chip.rename","args":{"from":"INV","to":"NOT"}}
+{"id":25,"cmd":"chip.read","args":{"name":"AND2"}}
+{"id":26,"cmd":"chip.delete","args":{"name":"NOT"}}
+{"id":27,"cmd":"inspect.diagnostics","args":{"chip":"AND2"}}
+{"id":28,"cmd":"sim.open","args":{"chip":"AND2"}}
+{"id":29,"cmd":"chip.new","args":{"name":"PANEL","form":"panel"}}
+{"id":30,"cmd":"chip.new","args":{"name":"PANEL"}}
+{"id":31,"cmd":"chip.write","args":{"text":"chip T\n  pin in A at 0,4\n  pin out Y at 20,4\n  part RELAY k at 8,2\nend\n"}}
+{"id":32,"cmd":"edit.connect","args":{"chip":"T","from":"A","to":"Y"}}
+{"id":33,"cmd":"edit.connect","args":{"chip":"T","from":"A","to":"k.NO9"}}
+{"id":34,"cmd":"inspect.parts","args":{"chip":"T"}}
+{"id":35,"cmd":"chip.write","args":{"text":"chip T\n  pin in A at 0,4\n  part RELAY k at 8,2 w 3\nend\n"}}
+{"id":36,"cmd":"chip.read","args":{"name":"NOPE"}}
+{"id":37,"cmd":"chip.new","args":{"name":"9lives"}}
+{"id":38,"cmd":"sim.step","args":{"ticks":-1}}
+{"id":39,"cmd":"sim.run","args":{"time":"10 furlongs"}}
+{"id":40,"cmd":"sim.close"}
+{"id":41,"cmd":"probe.read","args":{"path":"Y"}}
+{"id":42,"cmd":"project.save"}
+{"id":43,"cmd":"project.info"}

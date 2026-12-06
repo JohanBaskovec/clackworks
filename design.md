@@ -266,7 +266,7 @@ Every part is drawn and simulated **at its real physical size** (§4.4): a relay
   - crossing segments do **not** connect.
 - **Abstract nets** (no geometry) are also allowed: `net n1 = p1.G, p2.G, A`. The editor draws them as thin "ratsnest" lines until routed. This lets text-first authors (and Claude) build circuits without placing every wire corner.
 - **Wire length** (for timing) = routed physical length; for abstract nets, the half-perimeter of the bounding box of the connected pins (a standard estimate), unless an explicit `length` is given.
-- **Router** (core): `connect` can auto-route a wire between two pins using A* on the snapping grid, avoiding parts and preferring few bends. Used by the editor's "auto-route" action and by the protocol.
+- **Router** (core): `connect` can auto-route a wire between two pins using A* on the snapping grid, avoiding parts and preferring few bends. Used by the editor's "auto-route" action and by the protocol. Rules: the route keeps off part bodies and other pins; it may cross existing wires at right angles (crossings don't connect) but never runs along one, turns on one or touches the end of one, since any of those would join the new wire to it. Every bend costs as much as a few grid steps, so routes come out with few corners. Both ends must be on the grid.
 
 ### 4.4 Physical scale
 Everything in the game exists at real scale, seen from above.
@@ -289,9 +289,14 @@ Everything in the game exists at real scale, seen from above.
   From a relay to an era-6 transistor is a factor of about 30,000 in length.
 - **Layers of scale:** micro-scale parts (die transistors, on-chip wires) can only be placed **inside an integrated chip's die**. The die sits in a package (a few millimetres to centimetres, with legs at board pitch), and the package sits on a board. Signals cross between scales only through package pins, as on real hardware.
 - **Wires have physical widths too:** board wiring around a millimetre, on-chip wiring at the process's feature size.
+- **Placeholders until the era data files exist (M3):** snapping pitch 5 mm on panels and chassis, 2.54 mm on boards, 1 µm on dies; part footprints are small fixed layouts in grid steps (a relay is 6 steps wide, its coil pins on the left and its contacts on the right; a chip instance has its pins 2 steps apart along each side). Rotation turns clockwise with y pointing down; mirroring flips left-right before rotating.
 
 ### 4.5 Elaboration
-Before simulating, the design is **flattened** into a netlist: arrays of elements (switch contacts, transistors, diodes, triodes, resistors, coils, special parts) and nodes (nets), with devices attached. Instance paths (`cpu/alu/add3/n7`) are kept in a side table for probing and error messages. Elaboration also precomputes per-node capacitance and wire length (§5.5). It is incremental where practical (re-elaborate only the changed chip's instances), but a full re-elaboration must stay well under ~100 ms for a CPU-sized design.
+Before simulating, the design is **flattened** into a netlist: arrays of elements (switch contacts, transistors, diodes, triodes, resistors, coils, special parts) and nodes (nets), with devices attached. Instance paths are kept in a side table for probing and error messages: `top/cpu/alu/Y` (a pin of an instance, or a net inside it), `top/cpu/alu/n7.G` or `top/cpu/alu/n7/G` (a part's pin), `top/cpu/k1` (a relay or lamp). The leading `top/` may be left out. A node answers to all its names; listings and messages use the shallowest one, preferring a pin over a net over a part pin.
+
+Elaboration reports **diagnostics**. Errors stop simulation: `unknown_chip`, `unknown_part`, `unknown_pin`, `recursive_chip`, `too_deep`, `supply_short` (VDD wired to GND), `not_on_die` (a relay, lamp or tube on a die), `integrated_not_die`, `die_outside_chip` (a die used anywhere but inside another die or an integrated chip). Warnings don't: `floating_input`, `unconnected_pin`, `width_mismatch`, `dangling_wire`, `input_on_supply`. Each carries the chip, the line in its file and the instance path. A chip used many times reports a problem in its own definition once.
+
+M3 always elaborates the whole design (fast enough so far); incremental elaboration waits for the M5 measurements. Elaboration also precomputes per-node capacitance and wire length (§5.5). It is incremental where practical (re-elaborate only the changed chip's instances), but a full re-elaboration must stay well under ~100 ms for a CPU-sized design.
 
 ---
 
@@ -637,6 +642,18 @@ myproject/
   tests/*.test     # the player's own test benches
 ```
 
+In M3, `project.clack` holds the settings implemented so far, one per line, after a version header:
+
+```
+# clackworks project v1
+top ADDER            # the board
+timing physical      # or unit
+seed 1               # everything random during a run (bounce, jitter, power-on state)
+hardware_seed 1      # this machine's manufacturing variation
+```
+
+Each chip file holds exactly one chip and is named after it (`chips/ADDER.chip`). Saving writes every file (unchanged chips come out byte-identical, since the writer is canonical), then removes `.chip` and `.test` files of chips and tests that no longer exist; other files are left alone. Files are written to a temporary name and renamed into place, so a crash never leaves half a file.
+
 ### 10.1 Chip file examples
 
 ```
@@ -702,6 +719,13 @@ settle 200            # ticks to wait after applying inputs
 
 Sequential tests support `clock N` (advance N clock cycles), `wait T` (ticks, or with units: `wait 10ms`), `expect`, `set`, and don't-care `x`. Test benches back the era milestones (§2.2) and the regression tests.
 
+Details (M3):
+- Values: `0`, `1`, `x` (don't care, outputs only), `z` (release an input), and for buses a number in decimal, `0x` hex or `0b` binary.
+- `settle T` sets the wait after each vector. Without it the bench waits until nothing changes; a circuit still changing after 10 s of simulated time fails the check (oscillators need an explicit `settle`).
+- `clock CLK period 20ns` declares the clock input once; `clock N` then runs N cycles, high for half a period and low for the other half.
+- `set PIN VALUE`, `wait T`, `expect PATH VALUE`: `expect` (and the `outputs` list) may name any instance path, not just pins, so a bench can look inside the chip.
+- The tested chip is opened on its own; its inputs start released and power comes on before the first step, so a bench also checks that the circuit powers up sensibly.
+
 ### 10.3 Save states
 
 A **save state** freezes the entire running machine so the player can quit and resume exactly where they were, or keep checkpoints before risky experiments — like save states in an emulator. The simulated machine is unaware of it.
@@ -735,14 +759,14 @@ One JSON object per line. Request: `{"id": 1, "cmd": "sim.run", "args": {...}}`.
 
 Command groups (non-exhaustive; every GUI action maps to one):
 
-- **project**: `open`, `new` (mode, starting era), `save`, `info`, `settings.get/set`
+- **project**: `open`, `new` (mode, starting era), `save` (optionally to a new folder), `info`, `settings.get/set`. A session starts with an empty project that lives in memory until saved.
 - **era**: `status` (current era, unlocked parts and devices, milestones with progress), `milestone.check` (submit a chip or the board for a milestone), `notes` (historical notes unlocked so far)
 - **career**: `status` (money, reputation, staff, machines, earnings rate), `jobs.list`, `job.answer` (era 0: submit an answer written by hand), `contract.accept`, `grants.list` / `grant.submit` (run a grant's test bench on a chip), `shop.list` / `shop.buy` / `shop.sell`, `staff.hire` / `staff.fire` / `staff.assign` (role: computer, keypunch, operator, clerk), `sheet.read` / `sheet.write`, `premises.list` / `premises.rent`, `machine.build` (buy the parts for a design), `machine.upgrade` (to a newer version of its design; pays only for added parts), `machine.copy` (full price), `machine.commission` (measure throughput and accuracy), `office.layout` / `office.place` / `office.move` (arrange the premises), `ledger` (income and costs)
 - **chip**: `list`, `read` (returns `.chip` text), `write` (replace from `.chip` text — the most convenient way for an agent to build), `new`, `delete`, `rename`
 - **edit**: `part.place/move/delete/set`, `wire.add/delete`, `net.add/delete`, `connect` (auto-route pin to pin), `undo`, `redo`
 - **inspect**: `nets`, `parts`, `diagnostics` (shorts, fights, weak levels, floating inputs, unconnected pins, era-illegal parts), `render` (PNG of a chip's schematic, optionally with live values)
 - **power**: `on`, `off`, `cycle` (the board's power switch; there is no reset command)
-- **sim**: `step` (ticks), `run` (cycles / ticks / wall-clock limit), `pause`, `tier.set`, `mode.set` (detailed/accurate/fast), `status`
+- **sim**: `open` (put a chip on the bench), `close`, `step` (ticks), `run` (a time, or until settled; later cycles and wall-clock limits), `pause`, `tier.set`, `mode.set` (detailed/accurate/fast), `status`
 - **probe**: `read` (net or bus, by instance path — the equivalent of looking at wire colours), `trace.start/stop` (waveforms as compact JSON or VCD), `pins.set` (drive the input pins of a chip opened on its own, as test benches do; not available on the top-level board, where inputs come only from devices)
 - **timing**: `report` (critical path with instance paths, max frequency, violations), `net` (delay and load of one net)
 - **memory**: `roles.set`, `verify` (run the memory test, return results and measured timing), `read` (read-only view of scaled memory cells, like zooming in in the GUI). There is no command to write RAM. `rom.toggle` flips **one** ROM cell, the protocol equivalent of a click; there is no bulk or paste variant.
@@ -750,7 +774,13 @@ Command groups (non-exhaustive; every GUI action maps to one):
 - **library**: `list`, `add`, `use`, `update` (chips and patterns, §4.2); `edit.array` places arrays
 - **state**: `save`, `load`, `list`, `delete` (save states; an agent can checkpoint before experiments and roll back)
 - **devices** — only what a person could do from outside the devices: `view` (lamps, nixies, LEDs, 7-seg), `printer.read` (teleprinter/teletype paper), `monitor.read` (`format`: `text` → rows of `#`/`.`; `png` → base64; plus status such as NO SIGNAL), `keyboard.type` (string), `keyboard.key` (named key, down/up), `serial.read` (terminal screen text), `serial.type`, `teletype.reader` / `teletype.punch` (switch on/off), `teletype.mode` (LINE / LOCAL), `perforator.mode` (ITA2 / row), `perforator.type` (characters, or rows of holes in row mode, key by key at mechanical speed), `switch.set`, `button.press`, `sequence` (a batch of device actions with delays, e.g. toggling a program in through a front panel)
-- **test**: `run` (a test bench → per-vector results)
+- **test**: `run` (a saved bench by name, or bench text → per-check results), `list`, `read`, `write`, `delete` (the project's `tests/*.test`)
+
+**The bench (M3).** The simulation a session looks at is one chip on the bench: `sim.open` elaborates a chip (by default the top chip) and builds its simulator with the power off; `power.on` starts it from 0 V; `sim.step` / `sim.run` advance time; `probe.read` reads values. The bench keeps the design as it was when opened: after edits, `sim.status` reports it as `stale` until it is opened again. `probe.pins.set` drives a chip opened on its own; on the top chip (the board) it is refused. Commands that change the design return what they changed and, for `chip.write`, each chip's diagnostics, so an agent sees its mistakes immediately.
+
+**Values in results.** One bit is `0`, `1` or `"x"`. A bus is a number when every bit is known (and it fits in 53 bits), otherwise a bit string such as `"0b1x01"`; bus results also give `bits`. Times are given in ticks and as text (`"time": 1345, "time_text": "1.345ns"`).
+
+**Error codes** (stable; `where` points at the argument, file line or instance path): `parse_error`, `invalid_request`, `line_too_long`, `unknown_command`, `invalid_args`, `not_found`, `already_exists`, `syntax_error` (chip, test or project text; `where` is `text:LINE` or `FILE:LINE`), `io_error`, `no_project_path`, `no_simulation`, `design_errors`, `not_allowed`, `route_failed`, `test_error` (a bench that couldn't run, as opposed to one that failed), `internal_error`.
 
 Coordinates use the same physical units as the files (§4.4). Instance paths look like `top/cpu/alu/add3/Y`.
 
@@ -823,7 +853,7 @@ Each milestone ends with automated tests passing. The headless protocol comes fi
 - **M0 — Skeleton** (done). CMake, `core/` + `api/` + `clackworks --headless` with JSON Lines, cJSON vendored, unit-test runner, CI-friendly build on Linux/macOS/Windows.
 - **M1 — Tier 0 logic** (done). All element kinds (resistors, diodes, triodes, NMOS, PMOS, relay contacts and coils), loads (resistive, energised by their share of the supply, with hysteresis, §5.4), resistance-based resolution, `X`, fights, shorts, power on/off with random initial state, event queue, `unit` timing. Tests: relay AND/OR/NOT and self-holding relay; diode AND/OR; triode inverter; NMOS-with-pull-up and CMOS gates; SR latch, D latch, master-slave flip-flop.
 - **M2 — Physical timing** (done). RC model, path resistance, wire length, transistor width, inertial delay; manufacturing variation (mismatch and jitter); relay mechanical timing and bounce; diode level drop; all delay arithmetic in integer or fixed point. (The hierarchical timing wheel moves to M5, where the benchmarks show whether the binary heap is a bottleneck.) Tests: MOS and tube **ring oscillators** scale with stage count and load; a relay buzzer oscillates at the expected rate; fan-out slows a gate; series NAND pull-down is slower than an inverter; wider transistors and longer wires behave as expected; mismatch decides how latches power up and resolves a latch released from S = R = 1, which oscillates forever with perfectly identical parts; contact bounce; break-before-make; the diode level drop, and two-level diode logic.
-- **M3 — Hierarchy and files.** `.chip` read/write (canonical), chip instances, elaboration with instance paths, abstract nets, router, diagnostics, test benches.
+- **M3 — Hierarchy and files** (done). `.chip` read/write (canonical), chip instances, elaboration with instance paths, abstract nets, router, diagnostics, test benches; project folders; protocol commands `project.*`, `chip.*`, `edit.connect`, `inspect.diagnostics/nets/parts`, `sim.*`, `power.*`, `probe.read`, `probe.pins.set`, `test.*`. Tests: canonical round trips and parse errors; connectivity rules (T-junctions, crossings, wires to pins), buses and SPLIT, nested instances, every diagnostic; a D flip-flop built from latches built from gates, tested with a clocked bench; routing around parts and across wires; project save/load; golden protocol sessions.
 - **M3b — First playable (vertical slice).** A minimal SDL3 GUI and a thin slice of the career, to playtest the core loop (sell work → buy parts → build → the machine earns) and the feel of building with relays before investing in everything else. Contents: the era-0 desk with the stack of orders, typed answers (handwriting comes in M8c), the typewriter, one human computer, money; then a drawing board with era 1's relays, switches, buttons and lamps, live wire colours and relay clicks; a few era-1 grants (relay gates, a self-holding relay, a half adder) checked by test benches; and a first paying job: an operator running the player's front-panel relay adder from a minimal coding sheet. Economy numbers are placeholders. Built on the real core and command layer, not throwaway code; M8c and M9 grow it into the full game.
 - **M4 — Tier 1.** CCC partition, exhaustive extraction, rise/fall delays, gate-level event sim, mixed mode, equivalence tests against tier 0.
 - **M5 — Performance checkpoint (go/no-go).** Build a reference 8-bit transistor CPU entirely from `.chip` text files (with a test program; test code may preload memory through the core API — a test-harness-only function never exposed in the game or the protocol). Measure tiers 0 and 1. Implement tier 2 + STA, measure again. Replace the binary-heap event queue with a hierarchical timing wheel if profiling shows the queue matters. Compare with targets; adjust the tier-2 design if needed **before** going further. Also check that a reference relay machine runs comfortably in real time.

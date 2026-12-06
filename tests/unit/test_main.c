@@ -24,6 +24,7 @@ static const Suite suites[] = {
     {"elaborate", suite_elaborate},
     {"eventq", suite_eventq},
     {"jsonl", suite_jsonl},
+    {"project", suite_project},
     {"relay", suite_relay},
     {"router", suite_router},
     {"switch", suite_switch},

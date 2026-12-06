@@ -7,6 +7,7 @@ void suite_commands(void);
 void suite_elaborate(void);
 void suite_eventq(void);
 void suite_jsonl(void);
+void suite_project(void);
 void suite_relay(void);
 void suite_router(void);
 void suite_switch(void);

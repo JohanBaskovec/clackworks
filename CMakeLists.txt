@@ -81,6 +81,8 @@ add_library(clack_core STATIC
     core/elaborate.c
     core/testbench.c
     core/router.c
+    core/fsutil.c
+    core/project.c
     core/netlist.c
     core/eventq.c
     core/sim.c
@@ -97,6 +99,10 @@ add_library(clack_api STATIC
     api/error.c
     api/session.c
     api/commands.c
+    api/cmd_util.c
+    api/cmd_chip.c
+    api/cmd_project.c
+    api/cmd_sim.c
     api/protocol_jsonl.c)
 target_include_directories(clack_api PUBLIC api)
 target_link_libraries(clack_api

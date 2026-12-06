@@ -1,0 +1,70 @@
+/*
+ * Projects (design.md §10): a folder holding a design and its settings.
+ *
+ *   myproject/
+ *     project.clack    settings (this milestone: top chip, timing, seeds)
+ *     chips/NAME.chip  one chip per file, named after the chip
+ *     tests/NAME.test  the player's test benches
+ *
+ * Loading reads everything into memory; saving writes every file again
+ * (unchanged files come out byte-identical, since the chip writer is
+ * canonical) and removes chip and test files that are no longer in the
+ * project. Files of other kinds in the folder are left alone.
+ *
+ * project.clack:
+ *
+ *   # clackworks project v1
+ *   top ADDER
+ *   timing physical      # or unit
+ *   seed 1               # everything random during a run
+ *   hardware_seed 1      # this machine's manufacturing variation
+ */
+#ifndef CLACK_PROJECT_H
+#define CLACK_PROJECT_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "model.h"
+#include "sim.h"
+
+#define CLACK_PROJECT_VERSION 1
+
+typedef struct {
+    char *name;
+    char *text;
+} ClackTestText;
+
+typedef struct {
+    char *top; /* the board: the chip the machine is built from; NULL if unset */
+    ClackTiming timing;
+    uint64_t seed, hardware_seed;
+    ClackDesign *design;
+    ClackTestText *tests; /* sorted by name */
+    uint32_t n_tests, cap_tests;
+} ClackProject;
+
+typedef struct {
+    char file[256]; /* relative to the project folder, "" if not about a file */
+    uint32_t line;
+    char message[256];
+    bool io; /* the file system failed (else: a file's contents are wrong) */
+} ClackProjectError;
+
+/* An empty project with default settings. NULL when out of memory. */
+ClackProject *clack_project_new(void);
+void clack_project_free(ClackProject *p);
+
+bool clack_project_load(const char *dir, ClackProject **out, ClackProjectError *err);
+bool clack_project_save(const ClackProject *p, const char *dir, ClackProjectError *err);
+
+/* The text of project.clack, and parsing it into p's settings. */
+char *clack_project_settings_write(const ClackProject *p);
+bool clack_project_settings_parse(ClackProject *p, const char *text, ClackProjectError *err);
+
+/* Test benches by name. set copies the text, replacing any test with that name. */
+const ClackTestText *clack_project_find_test(const ClackProject *p, const char *name);
+bool clack_project_set_test(ClackProject *p, const char *name, const char *text);
+bool clack_project_remove_test(ClackProject *p, const char *name);
+
+#endif

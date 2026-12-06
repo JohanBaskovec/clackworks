@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "clack.h"
+#include "commands_internal.h"
 #include "protocol_jsonl.h"
 
 /* ------------------------------------------------------------------------ */
@@ -60,11 +61,78 @@ oom:
 /* ------------------------------------------------------------------------ */
 /* The command table. Keep it sorted by name: commands.list shows it as is. */
 
+/* Argument lists. */
+static const char *const args_name[] = {"name", NULL};
+static const char *const args_name_form[] = {"name", "form", NULL};
+static const char *const args_from_to[] = {"from", "to", NULL};
+static const char *const args_text[] = {"text", NULL};
+static const char *const args_chip_from_to[] = {"chip", "from", "to", NULL};
+static const char *const args_chip[] = {"chip", NULL};
+static const char *const args_chip_prefix_limit[] = {"chip", "prefix", "limit", NULL};
+static const char *const args_pins[] = {"pins", NULL};
+static const char *const args_path_paths[] = {"path", "paths", NULL};
+static const char *const args_path[] = {"path", NULL};
+static const char *const args_top_timing_seed_hardware_seed[] = {"top", "timing", "seed", "hardware_seed", NULL};
+static const char *const args_time_settle_limit[] = {"time", "settle", "limit", NULL};
+static const char *const args_ticks[] = {"ticks", NULL};
+static const char *const args_name_text[] = {"name", "text", NULL};
+
 static const ClackCommand commands[] = {
+    {"chip.delete", "Delete a chip; lists the chips that used it.", args_name,
+     clack_cmd_chip_delete},
+    {"chip.list", "List the project's chips with their sizes.", no_args, clack_cmd_chip_list},
+    {"chip.new", "Create an empty chip (form: panel, chassis, board or die).",
+     args_name_form, clack_cmd_chip_new},
+    {"chip.read", "A chip as canonical .chip text.", args_name, clack_cmd_chip_read},
+    {"chip.rename", "Rename a chip and every instance of it.", args_from_to,
+     clack_cmd_chip_rename},
+    {"chip.write", "Add or replace chips from .chip text; returns each chip's diagnostics.",
+     args_text, clack_cmd_chip_write},
     {"commands.list", "List every command with a one-line summary and its arguments.", no_args,
      cmd_commands_list},
+    {"edit.connect", "Auto-route a wire between two pins of a chip (\"part.pin\" or a chip pin).",
+     args_chip_from_to, clack_cmd_edit_connect},
+    {"inspect.diagnostics", "Design problems of a chip, and runtime problems if it is on the bench.",
+     args_chip, clack_cmd_inspect_diagnostics},
+    {"inspect.nets", "The instance paths of a chip's nodes, relays and lamps.",
+     args_chip_prefix_limit, clack_cmd_inspect_nets},
+    {"inspect.parts", "A chip's pins and parts, with each part's pins and positions.",
+     args_chip, clack_cmd_inspect_parts},
+    {"power.cycle", "Switch the bench off and on again.", no_args, clack_cmd_power_cycle},
+    {"power.off", "Switch the bench's power off.", no_args, clack_cmd_power_off},
+    {"power.on", "Switch the bench's power on; the circuit starts from 0 V.", no_args,
+     clack_cmd_power_on},
+    {"probe.pins.set", "Drive or release input pins of a chip opened on its own.", args_pins,
+     clack_cmd_probe_pins_set},
+    {"probe.read", "Read signals, relays or lamps by instance path.", args_path_paths,
+     clack_cmd_probe_read},
+    {"project.info", "The project's folder, settings and size.", no_args, clack_cmd_project_info},
+    {"project.new", "Create a project folder and switch to it.", args_path,
+     clack_cmd_project_new},
+    {"project.open", "Open a project folder.", args_path, clack_cmd_project_open},
+    {"project.save", "Save the project (to 'path', or to its folder).", args_path,
+     clack_cmd_project_save},
+    {"project.settings.get", "The project's settings.", no_args, clack_cmd_project_settings_get},
+    {"project.settings.set", "Change settings: top chip, timing (physical or unit), seeds.",
+     args_top_timing_seed_hardware_seed, clack_cmd_project_settings_set},
     {"protocol.info", "Game name, game version and protocol version.", no_args,
      cmd_protocol_info},
+    {"sim.close", "Take the chip off the bench.", no_args, clack_cmd_sim_close},
+    {"sim.open", "Put a chip on the bench to simulate it (default: the top chip); power is off.",
+     args_chip, clack_cmd_sim_open},
+    {"sim.run", "Run for 'time', or until the circuit settles.", args_time_settle_limit,
+     clack_cmd_sim_run},
+    {"sim.status", "What is on the bench, the time and the power.", no_args,
+     clack_cmd_sim_status},
+    {"sim.step", "Run for a number of ticks (1 tick = 1 ps).", args_ticks,
+     clack_cmd_sim_step},
+    {"test.delete", "Delete a saved test bench.", args_name, clack_cmd_test_delete},
+    {"test.list", "List the saved test benches and the chips they test.", no_args,
+     clack_cmd_test_list},
+    {"test.read", "A saved test bench's text.", args_name, clack_cmd_test_read},
+    {"test.run", "Run a test bench (saved by 'name', or given as 'text').", args_name_text,
+     clack_cmd_test_run},
+    {"test.write", "Save a test bench under a name.", args_name_text, clack_cmd_test_write},
 };
 
 size_t clack_command_count(void)
