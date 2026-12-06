@@ -470,7 +470,7 @@ static char *adder4(bool broken)
     clack_sb_append(&sb, "  part PULLDOWN pdh0\n");
     pin(nets, &n, "h0", "pdh0.P");
     for (int i = 0; i < 4; i++) {
-        char a[8], b[8], h[8], l[8], h1[8], l1[8], t[8];
+        char a[16], b[16], h[16], l[16], h1[16], l1[16], t[16];
         snprintf(a, sizeof a, "a%d", i);
         snprintf(b, sizeof b, "b%d", i);
         snprintf(h, sizeof h, "h%d", i);
