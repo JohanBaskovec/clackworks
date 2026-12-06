@@ -375,7 +375,7 @@ typedef struct {
     uint32_t n_bits;
 } Local;
 
-static uint32_t lfind(Local *l, uint32_t x)
+static uint32_t local_find(Local *l, uint32_t x)
 {
     while (l->luf[x] != x) {
         l->luf[x] = l->luf[l->luf[x]];
@@ -386,8 +386,8 @@ static uint32_t lfind(Local *l, uint32_t x)
 
 static void lunion(Local *l, uint32_t x, uint32_t y)
 {
-    x = lfind(l, x);
-    y = lfind(l, y);
+    x = local_find(l, x);
+    y = local_find(l, y);
     if (x != y)
         l->luf[x > y ? x : y] = x < y ? x : y;
 }
@@ -420,7 +420,7 @@ static void connect(Local *l, const Term *x, const Term *y, uint32_t line)
 /* The provisional node of a terminal bit. */
 static uint32_t gid_of(Local *l, uint32_t bit)
 {
-    uint32_t r = lfind(l, bit);
+    uint32_t r = local_find(l, bit);
     if (l->lgid[r] == UINT32_MAX)
         l->lgid[r] = gnew(l->b);
     return l->lgid[r];
@@ -804,13 +804,13 @@ static void check_unconnected(Local *l)
     const ClackChip *c = l->c;
     for (uint32_t k = 0; k < l->n_terms; k++)
         for (uint32_t i = 0; i < l->t[k].width; i++)
-            l->count[lfind(l, l->t[k].base + i)]++;
+            l->count[local_find(l, l->t[k].base + i)]++;
     char name[160];
     for (uint32_t k = 0; k < l->n_terms; k++) {
         const Term *t = &l->t[k];
         bool alone = true;
         for (uint32_t i = 0; alone && i < t->width; i++)
-            alone = l->count[lfind(l, t->base + i)] == 1;
+            alone = l->count[local_find(l, t->base + i)] == 1;
         if (!alone)
             continue;
         if (t->type == T_OWN_PIN) {
@@ -851,7 +851,7 @@ static void elab_chip(Builder *b, const ClackChip *c, const char *path, const ui
     uint32_t k = 0;
     for (uint32_t i = 0; i < c->n_pins; i++)
         for (uint32_t j = 0; j < l.t[i].width; j++, k++) {
-            uint32_t r = lfind(&l, l.t[i].base + j);
+            uint32_t r = local_find(&l, l.t[i].base + j);
             uint32_t g = bound ? bound[k] : gnew(b);
             if (l.lgid[r] == UINT32_MAX)
                 l.lgid[r] = g;

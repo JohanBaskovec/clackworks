@@ -256,8 +256,8 @@ static char *path_of(const char *dir, const char *sub, const char *name, const c
 static bool load_chips(ClackProject *p, const char *dir, ClackProjectError *err)
 {
     char *chips_dir = path_of(dir, "chips", NULL, NULL);
-    char **names;
-    uint32_t n;
+    char **names = NULL;
+    uint32_t n = 0;
     bool ok = chips_dir && clack_fs_list(chips_dir, ".chip", &names, &n);
     free(chips_dir);
     if (!ok)
@@ -306,8 +306,8 @@ static bool load_chips(ClackProject *p, const char *dir, ClackProjectError *err)
 static bool load_tests(ClackProject *p, const char *dir, ClackProjectError *err)
 {
     char *tests_dir = path_of(dir, "tests", NULL, NULL);
-    char **names;
-    uint32_t n;
+    char **names = NULL;
+    uint32_t n = 0;
     bool ok = tests_dir && clack_fs_list(tests_dir, ".test", &names, &n);
     free(tests_dir);
     if (!ok)
@@ -381,8 +381,8 @@ static bool remove_stale(const char *dir, const char *sub, const char *suffix,
                          ClackProjectError *err)
 {
     char *sub_dir = path_of(dir, sub, NULL, NULL);
-    char **names;
-    uint32_t n;
+    char **names = NULL;
+    uint32_t n = 0;
     bool ok = sub_dir && clack_fs_list(sub_dir, suffix, &names, &n);
     free(sub_dir);
     if (!ok)
