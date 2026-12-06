@@ -2,6 +2,7 @@
 #ifndef CLACK_TEST_SUITES_H
 #define CLACK_TEST_SUITES_H
 
+void suite_career(void);
 void suite_chipfile(void);
 void suite_commands(void);
 void suite_elaborate(void);

@@ -6,6 +6,21 @@
 
 #define CMD(fn) bool fn(ClackSession *s, const cJSON *args, cJSON *result, ClackError *err)
 
+/* cmd_career.c */
+CMD(clack_cmd_career_advance);
+CMD(clack_cmd_career_events);
+CMD(clack_cmd_career_grant_submit);
+CMD(clack_cmd_career_grants_list);
+CMD(clack_cmd_career_job_answer);
+CMD(clack_cmd_career_jobs_list);
+CMD(clack_cmd_career_shop_buy);
+CMD(clack_cmd_career_shop_list);
+CMD(clack_cmd_career_staff_fire);
+CMD(clack_cmd_career_staff_hire);
+CMD(clack_cmd_career_staff_list);
+CMD(clack_cmd_career_start);
+CMD(clack_cmd_career_status);
+
 /* cmd_chip.c */
 CMD(clack_cmd_chip_delete);
 CMD(clack_cmd_chip_list);

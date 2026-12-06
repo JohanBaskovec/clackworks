@@ -70,6 +70,19 @@ add_library(cjson STATIC third_party/cjson/cJSON.c)
 target_include_directories(cjson PUBLIC third_party/cjson)
 
 # ---------------------------------------------------------------------------
+# Game data (data/), embedded into libclack.
+
+file(GLOB_RECURSE clack_data_inputs CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/data/*)
+add_custom_command(
+    OUTPUT ${CMAKE_BINARY_DIR}/generated/clack_data.c
+    COMMAND ${CMAKE_COMMAND}
+        -DDATA_DIR=${CMAKE_SOURCE_DIR}/data
+        -DOUTPUT=${CMAKE_BINARY_DIR}/generated/clack_data.c
+        -P ${CMAKE_SOURCE_DIR}/cmake/embed_data.cmake
+    DEPENDS ${clack_data_inputs} ${CMAKE_SOURCE_DIR}/cmake/embed_data.cmake
+    COMMENT "Embedding game data")
+
+# ---------------------------------------------------------------------------
 # libclack
 
 add_library(clack_core STATIC
@@ -83,6 +96,9 @@ add_library(clack_core STATIC
     core/router.c
     core/fsutil.c
     core/project.c
+    core/data.c
+    core/career.c
+    ${CMAKE_BINARY_DIR}/generated/clack_data.c
     core/netlist.c
     core/eventq.c
     core/sim.c
@@ -100,6 +116,7 @@ add_library(clack_api STATIC
     api/session.c
     api/commands.c
     api/cmd_util.c
+    api/cmd_career.c
     api/cmd_chip.c
     api/cmd_project.c
     api/cmd_sim.c

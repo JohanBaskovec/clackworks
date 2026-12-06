@@ -62,6 +62,14 @@ oom:
 /* The command table. Keep it sorted by name: commands.list shows it as is. */
 
 /* Argument lists. */
+static const char *const args_time[] = {"time", NULL};
+static const char *const args_since[] = {"since", NULL};
+static const char *const args_grant_chip[] = {"grant", "chip", NULL};
+static const char *const args_limit[] = {"limit", NULL};
+static const char *const args_answer_page[] = {"answer", "page", NULL};
+static const char *const args_item[] = {"item", NULL};
+static const char *const args_id[] = {"id", NULL};
+static const char *const args_role[] = {"role", NULL};
 static const char *const args_path_time[] = {"path", "time", NULL};
 static const char *const args_path_on[] = {"path", "on", NULL};
 static const char *const args_name[] = {"name", NULL};
@@ -80,6 +88,29 @@ static const char *const args_ticks[] = {"ticks", NULL};
 static const char *const args_name_text[] = {"name", "text", NULL};
 
 static const ClackCommand commands[] = {
+    {"career.advance", "Run the office for 'time' (the GUI does this with the wall clock).",
+     args_time, clack_cmd_career_advance},
+    {"career.events", "What happened in the office since event number 'since'.", args_since,
+     clack_cmd_career_events},
+    {"career.grant.submit", "Submit a chip for a grant; its test bench decides.",
+     args_grant_chip, clack_cmd_career_grant_submit},
+    {"career.grants.list", "Grants: what to build next, with briefs, hints and notes.", no_args,
+     clack_cmd_career_grants_list},
+    {"career.job.answer", "Answer the top page of the stack (or 'page') with a number.",
+     args_answer_page, clack_cmd_career_job_answer},
+    {"career.jobs.list", "The pages waiting on the stack, top first, and the kinds of work open.",
+     args_limit, clack_cmd_career_jobs_list},
+    {"career.shop.buy", "Buy an item from the shop.", args_item, clack_cmd_career_shop_buy},
+    {"career.shop.list", "What the shop sells.", no_args, clack_cmd_career_shop_list},
+    {"career.staff.fire", "Let a member of staff go.", args_id, clack_cmd_career_staff_fire},
+    {"career.staff.hire", "Hire someone for a role (computer, operator...).", args_role,
+     clack_cmd_career_staff_hire},
+    {"career.staff.list", "Your staff and what they are doing, and the roles you can hire.",
+     no_args, clack_cmd_career_staff_list},
+    {"career.start", "Turn this project into a career: an empty desk and a stack of orders.",
+     no_args, clack_cmd_career_start},
+    {"career.status", "Money, reputation, era, the office clock and staff.", no_args,
+     clack_cmd_career_status},
     {"chip.delete", "Delete a chip; lists the chips that used it.", args_name,
      clack_cmd_chip_delete},
     {"chip.list", "List the project's chips with their sizes.", no_args, clack_cmd_chip_list},

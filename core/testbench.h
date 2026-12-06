@@ -36,6 +36,8 @@ typedef struct ClackTestBench ClackTestBench;
 bool clack_testbench_parse(const char *text, ClackTestBench **out, ClackParseError *err);
 void clack_testbench_free(ClackTestBench *tb);
 const char *clack_testbench_chip(const ClackTestBench *tb);
+/* Points the bench at another chip (grants test whichever chip is submitted). */
+bool clack_testbench_set_chip(ClackTestBench *tb, const char *chip);
 
 typedef struct {
     uint32_t line;     /* line of the step in the bench */

@@ -1,0 +1,21 @@
+{"id":1,"cmd":"career.status"}
+{"id":2,"cmd":"career.start"}
+{"id":3,"cmd":"career.start"}
+{"id":4,"cmd":"project.info"}
+{"id":5,"cmd":"career.jobs.list","args":{"limit":2}}
+{"id":6,"cmd":"career.job.answer","args":{"answer":"11"}}
+{"id":7,"cmd":"career.job.answer","args":{"answer":"6","page":2}}
+{"id":8,"cmd":"career.job.answer","args":{"answer":"eleven"}}
+{"id":9,"cmd":"career.job.answer","args":{"answer":"1","page":99}}
+{"id":10,"cmd":"career.shop.list"}
+{"id":11,"cmd":"career.shop.buy","args":{"item":"typewriter"}}
+{"id":12,"cmd":"career.staff.list"}
+{"id":13,"cmd":"career.staff.hire","args":{"role":"computer"}}
+{"id":14,"cmd":"career.staff.hire","args":{"role":"operator"}}
+{"id":15,"cmd":"career.advance","args":{"time":"0.5ms"}}
+{"id":16,"cmd":"career.advance","args":{"time":"20s"}}
+{"id":17,"cmd":"career.events","args":{"since":1}}
+{"id":18,"cmd":"chip.write","args":{"text":"chip AND\n  pin in A\n  pin in B\n  pin out Y\n  part VDD v\n  part GND g\n  part PULLDOWN pd\n  part RELAY ka\n  part RELAY kb\n  net a = A, ka.C1\n  net b = B, kb.C1\n  net gnd = g.P, ka.C2, kb.C2\n  net vdd = v.P, ka.COM1\n  net mid = ka.NO1, kb.COM1\n  net y = Y, kb.NO1, pd.P\nend\n"}}
+{"id":19,"cmd":"career.grant.submit","args":{"grant":"relay_and","chip":"AND"}}
+{"id":20,"cmd":"career.grant.submit","args":{"grant":"nope","chip":"AND"}}
+{"id":21,"cmd":"career.status"}

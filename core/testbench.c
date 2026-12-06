@@ -345,6 +345,16 @@ void clack_testbench_free(ClackTestBench *tb)
     free(tb);
 }
 
+bool clack_testbench_set_chip(ClackTestBench *tb, const char *chip)
+{
+    char *c = clack_strdup(chip);
+    if (!c)
+        return false;
+    free(tb->chip);
+    tb->chip = c;
+    return true;
+}
+
 const char *clack_testbench_chip(const ClackTestBench *tb)
 {
     return tb->chip;

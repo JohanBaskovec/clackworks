@@ -5,6 +5,7 @@
  *     project.clack    settings (this milestone: top chip, timing, seeds)
  *     chips/NAME.chip  one chip per file, named after the chip
  *     tests/NAME.test  the player's test benches
+ *     career.clack     the career's state, in career mode
  *
  * Loading reads everything into memory; saving writes every file again
  * (unchanged files come out byte-identical, since the chip writer is
@@ -25,6 +26,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "career.h"
 #include "model.h"
 #include "sim.h"
 
@@ -42,6 +44,10 @@ typedef struct {
     ClackDesign *design;
     ClackTestText *tests; /* sorted by name */
     uint32_t n_tests, cap_tests;
+    /* Career mode (career.clack): the live career, or, just after loading,
+     * its text, which the session turns into a career with the game data. */
+    ClackCareer *career;
+    char *career_text;
 } ClackProject;
 
 typedef struct {

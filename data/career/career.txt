@@ -1,0 +1,167 @@
+# clackworks data v1
+#
+# The career's opening (design.md §2.5). Every number here is a placeholder,
+# to be settled by playtesting. Money is in dollars with cents; times use the
+# usual units (s, ms...).
+
+career
+  money 0.00
+  reputation 10        # 0 to 100
+  stack 5              # pages waiting on the desk at the start
+  max_stack 30         # customers stop writing when this many are waiting
+  arrival 6s           # a new page every 6 s at reputation 50 (slower below, faster above)
+  walk 3s              # a member of staff walking between their desk and the stack
+  take 3               # pages a human computer takes at a time
+  mistakes 30          # human computers get 30 pages in 1000 wrong
+  right 1              # reputation for a right answer...
+  wrong 3              # ...and lost for a wrong one
+end
+
+# ---------------------------------------------------------------------------
+# Job types. Operands are drawn from `range` (for /, the quotient's range;
+# the divisor comes from `range2`). `after`: pages answered before customers
+# start sending this kind. `requires`: none, typewriter or machine.
+
+job sum1
+  era 0
+  title Small sums
+  op +
+  operands 2
+  range 1 9
+  pay 1.00
+  human 20s
+  after 0
+end
+
+job sum2
+  era 0
+  title Two-figure sums
+  op +
+  operands 2
+  range 10 99
+  pay 2.00
+  human 30s
+  after 6
+end
+
+job sub2
+  era 0
+  title Differences
+  op -
+  operands 2
+  range 10 99
+  pay 2.00
+  human 30s
+  after 12
+end
+
+job mul1
+  era 0
+  title Times tables
+  op *
+  operands 2
+  range 2 12
+  pay 2.50
+  human 30s
+  after 18
+  requires typewriter
+end
+
+job col4
+  era 0
+  title Columns of figures
+  op +
+  operands 4
+  range 10 99
+  pay 4.00
+  human 45s
+  after 25
+  requires typewriter
+end
+
+job mul2
+  era 0
+  title Long multiplication
+  op *
+  operands 2
+  range 11 99
+  pay 6.00
+  human 60s
+  after 35
+  requires typewriter
+end
+
+job div1
+  era 0
+  title Long division
+  op /
+  operands 2
+  range 12 99
+  range2 2 9
+  pay 6.00
+  human 60s
+  after 45
+  requires typewriter
+end
+
+# Small binary-friendly sums that a relay adder run by an operator can do.
+job msum4
+  era 1
+  title Sums for the machine room
+  op +
+  operands 2
+  range 0 15
+  pay 2.00
+  human 25s
+  after 0
+  requires machine
+end
+
+# ---------------------------------------------------------------------------
+# The shop.
+
+item typewriter
+  era 0
+  title A used typewriter
+  price 20.00
+  gives typewriter
+  text Type your answers instead of writing them. Faster, and neat typed letters bring customers with better-paying work.
+end
+
+item relay_kit
+  era 0
+  title Relays, switches and lamps
+  price 150.00
+  gives era 1
+  text A crate of telephone relays, toggle switches, push buttons and lamps, and a drawing board to design with them. Opens era 1.
+end
+
+# ---------------------------------------------------------------------------
+# Staff.
+
+role computer
+  era 0
+  title Human computer
+  hire 50.00
+  wage 2.00            # dollars a minute
+  text Takes pages from the stack and works them out at their own desk.
+end
+
+role operator
+  era 1
+  title Machine operator
+  hire 40.00
+  wage 3.00
+  text Runs a built machine from its coding sheet: sets the switches, presses the button, reads the lamps.
+end
+
+# ---------------------------------------------------------------------------
+# What parts cost to build a real machine (designing is free).
+
+price RELAY 3.00
+price SWITCH 1.00
+price BUTTON 1.00
+price LAMP 0.50
+price RESISTOR 0.20
+price PULLUP 0.20
+price PULLDOWN 0.20

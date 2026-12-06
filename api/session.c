@@ -12,6 +12,7 @@ ClackSession *clack_session_new(void)
         free(s);
         return NULL;
     }
+    s->career_data = clack_career_data_load(&s->data_error);
     return s;
 }
 
@@ -22,6 +23,7 @@ void clack_session_free(ClackSession *session)
     clack_session_close_bench(session);
     clack_project_free(session->project);
     free(session->project_path);
+    clack_career_data_free(session->career_data);
     free(session);
 }
 

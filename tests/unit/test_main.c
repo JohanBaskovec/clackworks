@@ -19,6 +19,7 @@ typedef struct {
 } Suite;
 
 static const Suite suites[] = {
+    {"career", suite_career},
     {"chipfile", suite_chipfile},
     {"commands", suite_commands},
     {"elaborate", suite_elaborate},

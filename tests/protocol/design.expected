@@ -40,4 +40,4 @@
 {"id":40,"ok":true,"result":{}}
 {"id":41,"ok":false,"error":{"code":"no_simulation","message":"no chip is open on the bench (sim.open opens one)"}}
 {"id":42,"ok":false,"error":{"code":"no_project_path","message":"the project has no folder yet: give 'path' to save it somewhere","where":"args.path"}}
-{"id":43,"ok":true,"result":{"path":null,"unsaved_changes":true,"chips":4,"tests":1,"top":null,"timing":"unit","seed":1,"hardware_seed":1}}
+{"id":43,"ok":true,"result":{"path":null,"unsaved_changes":true,"chips":4,"tests":1,"mode":"sandbox","top":null,"timing":"unit","seed":1,"hardware_seed":1}}

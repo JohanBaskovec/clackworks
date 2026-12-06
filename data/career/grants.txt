@@ -1,0 +1,65 @@
+# clackworks data v1
+#
+# Grants (design.md §2.5): research money paid once, the first time you show
+# a working component on the drawing board. Proof is the test bench in
+# `test`. Briefs say what a circuit must do and the idea behind it, never
+# how to build it. Givers are fictional; the notes are real history.
+
+grant relay_and
+  era 1
+  title A relay AND gate
+  giver Hollis University Computing Fund
+  pay 10.00
+  test grants/relay_and.test
+  brief Build a chip with inputs A and B and an output Y. Y must be 1 only while both A and B are 1, and 0 otherwise.
+  brief A relay is a switch worked by electricity: current through its coil pulls its contacts over. A wire that is connected to nothing is not 0: make sure Y is pulled to 0 when nothing drives it to 1.
+  hint What happens to a current that must pass through two closed contacts, one after the other?
+  hint A PULLDOWN ties a wire weakly to 0, so anything stronger can still make it 1.
+  note 1937: in his master's thesis, Claude Shannon shows that circuits of relays and switches can carry out Boolean algebra, the logic of true and false.
+end
+
+grant relay_or
+  era 1
+  title A relay OR gate
+  giver Hollis University Computing Fund
+  pay 10.00
+  test grants/relay_or.test
+  brief Build a chip with inputs A and B and an output Y. Y must be 1 while A or B (or both) are 1, and 0 when neither is.
+  hint Contacts side by side give the current a choice of paths.
+  note Telephone exchanges of the 1920s and 1930s already used thousands of relays to route calls; the first computer builders borrowed their parts and their methods.
+end
+
+grant relay_not
+  era 1
+  title A relay NOT gate
+  giver Hollis University Computing Fund
+  pay 10.00
+  test grants/relay_not.test
+  brief Build a chip with an input A and an output Y. Y must be 1 while A is 0, and 0 while A is 1.
+  hint A relay pole has two contacts: one closes when the coil pulls in, the other opens.
+  note Telephone engineers called the contact that opens when the coil is energised a "break" contact; the one that closes, a "make" contact.
+end
+
+grant self_hold
+  era 1
+  title A relay that remembers
+  giver Office of Applied Mathematics
+  pay 25.00
+  test grants/self_hold.test
+  brief Build a chip with inputs SET and RESET and an output Q. A pulse on SET makes Q 1, and Q stays 1 after SET goes back to 0. A pulse on RESET makes Q 0, and it stays 0. Never both at once.
+  brief This is memory: the circuit's output depends on what happened before, not only on its inputs now.
+  hint Can a relay keep its own coil energised once it has pulled in?
+  hint Something has to be able to interrupt that current again.
+  note Konrad Zuse's Z3 of 1941, the first working programmable computer, kept its 64 numbers in relays: more than half of its roughly 2,600 relays were memory.
+end
+
+grant half_adder
+  era 1
+  title A half adder
+  giver Office of Applied Mathematics
+  pay 40.00
+  test grants/half_adder.test
+  brief Build a chip with inputs A and B and outputs S and C that adds two binary digits: S is the sum digit and C the carry. 0+0 = 0, 0+1 = 1+0 = 1, and 1+1 = 10 in binary (S = 0, carry C = 1).
+  hint Look at the table of S on its own: when is it 1? And C?
+  note 1937: George Stibitz of Bell Labs builds the "Model K" on his kitchen table, a relay circuit that adds two binary digits and shows the result on flashlight bulbs.
+end

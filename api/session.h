@@ -40,6 +40,10 @@ typedef struct ClackSession {
     uint64_t revision;         /* bumped by every change to the project */
     uint64_t saved_revision;   /* the revision last loaded or saved */
     ClackBench bench;
+    /* The game data (data/career), loaded once. NULL only if the embedded
+     * data is broken (a bug): data_error says why. */
+    ClackCareerData *career_data;
+    ClackDataError data_error;
 } ClackSession;
 
 /* Returns NULL when out of memory. */

@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "career.h"
 #include "chipfile.h"
 #include "cmd_util.h"
 #include "commands_internal.h"
@@ -148,6 +149,15 @@ CMD(clack_cmd_chip_write)
     /* Check each chip now, so mistakes show up right away. */
     for (uint32_t i = 0; ok && i < n; i++)
         ok = add_check(s, names[i], cJSON_GetArrayItem(list, (int)i));
+    /* In a career, say when a chip uses parts of an era not reached yet. */
+    for (uint32_t i = 0; ok && s->project->career && i < n; i++) {
+        cJSON *o = cJSON_GetArrayItem(list, (int)i);
+        ClackPartKind bad = clack_career_illegal_part(s->project->design, names[i],
+                                                      s->project->career->era);
+        ok = cJSON_AddBoolToObject(o, "era_legal", bad == CLACK_PART_KIND_COUNT) &&
+             (bad == CLACK_PART_KIND_COUNT ||
+              cJSON_AddStringToObject(o, "first_illegal_part", clack_part_kind_name(bad)));
+    }
     for (uint32_t i = 0; names && i < n; i++)
         free(names[i]);
     free(names);

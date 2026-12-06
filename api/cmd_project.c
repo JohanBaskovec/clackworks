@@ -34,7 +34,9 @@ static bool add_info(const ClackSession *s, cJSON *result)
                             : cJSON_AddNullToObject(result, "path")) &&
            cJSON_AddBoolToObject(result, "unsaved_changes", s->revision != s->saved_revision) &&
            cJSON_AddNumberToObject(result, "chips", p->design->n_chips) &&
-           cJSON_AddNumberToObject(result, "tests", p->n_tests) && add_settings(p, result);
+           cJSON_AddNumberToObject(result, "tests", p->n_tests) &&
+           cJSON_AddStringToObject(result, "mode", p->career ? "career" : "sandbox") &&
+           add_settings(p, result);
 }
 
 CMD(clack_cmd_project_info)
@@ -89,6 +91,21 @@ CMD(clack_cmd_project_open)
     ClackProjectError pe;
     if (!clack_project_load(path, &p, &pe))
         return project_error(err, &pe);
+    if (p->career_text) {
+        ClackDataError de;
+        p->career = s->career_data ? clack_career_read(s->career_data, p->career_text, &de)
+                                   : NULL;
+        if (!p->career) {
+            clack_error_set(err, CLACK_ERR_SYNTAX, "%s",
+                            s->career_data ? de.message : s->data_error.message);
+            if (s->career_data)
+                clack_error_where(err, "career.clack:%u", (unsigned)de.line);
+            clack_project_free(p);
+            return false;
+        }
+        free(p->career_text);
+        p->career_text = NULL;
+    }
     if (!clack_session_set_project(s, p, path))
         return clack_oom(err);
     return add_info(s, result) || clack_oom(err);

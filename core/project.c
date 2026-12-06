@@ -55,6 +55,8 @@ void clack_project_free(ClackProject *p)
         free(p->tests[i].text);
     }
     free(p->tests);
+    clack_career_free(p->career);
+    free(p->career_text);
     free(p);
 }
 
@@ -353,6 +355,13 @@ bool clack_project_load(const char *dir, ClackProject **out, ClackProjectError *
     ok = ok && clack_project_settings_parse(p, text, err);
     free(text);
     ok = ok && load_chips(p, dir, err) && load_tests(p, dir, err);
+    if (ok) {
+        /* Career mode: keep the text for the session to read. */
+        char *career_path = path_of(dir, "career.clack", NULL, NULL);
+        if (!career_path || !clack_fs_read(career_path, &p->career_text))
+            p->career_text = NULL;
+        free(career_path);
+    }
     if (!ok) {
         clack_project_free(p);
         return false;
@@ -435,6 +444,21 @@ bool clack_project_save(const ClackProject *p, const char *dir, ClackProjectErro
         ok = write_file(dir, "tests", p->tests[i].name, ".test", p->tests[i].text, err);
     ok = ok && remove_stale(dir, "chips", ".chip", has_chip, p, err);
     ok = ok && remove_stale(dir, "tests", ".test", has_test, p, err);
+    if (ok) {
+        char *career = p->career ? clack_career_write(p->career) : NULL;
+        const char *text = p->career ? career : p->career_text;
+        if (p->career && !career) {
+            ok = fail(err, "", 0, "out of memory");
+        } else if (text) {
+            ok = write_file(dir, "career.clack", NULL, NULL, text, err);
+        } else {
+            char *path = path_of(dir, "career.clack", NULL, NULL);
+            if (path)
+                clack_fs_remove(path); /* not a career (any more) */
+            free(path);
+        }
+        free(career);
+    }
     /* The settings file last: a folder with a project.clack is a project. */
     if (ok) {
         char *text = clack_project_settings_write(p);
