@@ -3,6 +3,7 @@
 # Targets:
 #   clack_core   libclack: the simulator and game rules (pure C17, no SDL)
 #   clack_api    the command layer shared by headless mode, MCP and the GUI
+#   clack_gui    the SDL3 GUI (with CLACK_GUI)
 #   clackworks   the single game binary
 #   unit_tests   unit-test runner (see tests/)
 
@@ -25,6 +26,7 @@ endif()
 option(CLACK_WERROR     "Treat compiler warnings as errors"            OFF)
 option(CLACK_SANITIZE   "Build with AddressSanitizer and UBSan (GCC/Clang)" OFF)
 option(CLACK_BUILD_TESTS "Build the test suite"                        ON)
+option(CLACK_GUI        "Build the SDL3 GUI (SDL3 is fetched if not installed)" ON)
 
 # ---------------------------------------------------------------------------
 # Warnings and sanitizers, applied to our own targets only (not third_party).
@@ -120,6 +122,7 @@ add_library(clack_api STATIC
     api/cmd_util.c
     api/cmd_career.c
     api/cmd_chip.c
+    api/cmd_edit.c
     api/cmd_project.c
     api/cmd_sim.c
     api/protocol_jsonl.c)
@@ -129,10 +132,48 @@ target_link_libraries(clack_api
     PRIVATE clack_warnings)
 
 # ---------------------------------------------------------------------------
+# The GUI (design.md §13): SDL3, used installed if CMake finds it, otherwise
+# fetched and built statically.
+
+if(CLACK_GUI)
+    find_package(SDL3 CONFIG QUIET)
+    if(NOT SDL3_FOUND)
+        include(FetchContent)
+        set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+        set(SDL_STATIC ON CACHE BOOL "" FORCE)
+        set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
+        set(SDL_TESTS OFF CACHE BOOL "" FORCE)
+        set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
+        set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
+        FetchContent_Declare(SDL3
+            GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+            GIT_TAG release-3.4.22
+            GIT_SHALLOW TRUE
+            EXCLUDE_FROM_ALL)
+        FetchContent_MakeAvailable(SDL3)
+    endif()
+    add_library(clack_gui STATIC
+        gui/gui.c
+        gui/ui.c
+        gui/audio.c
+        gui/desk.c
+        gui/board.c
+        gui/screens.c)
+    target_include_directories(clack_gui PUBLIC gui)
+    target_link_libraries(clack_gui
+        PUBLIC  clack_api
+        PRIVATE SDL3::SDL3 clack_warnings)
+endif()
+
+# ---------------------------------------------------------------------------
 # The game binary
 
 add_executable(clackworks app/main.c)
 target_link_libraries(clackworks PRIVATE clack_api clack_warnings)
+if(CLACK_GUI)
+    target_link_libraries(clackworks PRIVATE clack_gui)
+    target_compile_definitions(clackworks PRIVATE CLACK_HAVE_GUI=1)
+endif()
 
 # ---------------------------------------------------------------------------
 # Tests

@@ -180,7 +180,7 @@ CMD(clack_cmd_career_start)
     s->project->career = clack_career_new(s->career_data, s->project->seed);
     if (!s->project->career)
         return clack_oom(err);
-    clack_session_changed(s);
+    clack_session_career_changed(s);
     return add_status(s->project->career, result) || clack_oom(err);
 }
 
@@ -205,7 +205,7 @@ CMD(clack_cmd_career_advance)
     }
     uint64_t since = c->event_seq;
     clack_career_advance(c, t / UINT64_C(1000000000));
-    clack_session_changed(s);
+    clack_session_career_changed(s);
     return (add_status(c, result) && add_events(c, since, result)) || clack_oom(err);
 }
 
@@ -278,7 +278,7 @@ CMD(clack_cmd_career_job_answer)
     uint64_t since = c->event_seq;
     if (!clack_career_answer(c, (uint32_t)page, answer, &right, &ce))
         return refused(err, &ce);
-    clack_session_changed(s);
+    clack_session_career_changed(s);
     bool ok = cJSON_AddNumberToObject(result, "page", copy.id) &&
               cJSON_AddStringToObject(result, "text", copy.text) &&
               cJSON_AddBoolToObject(result, "right", right) &&
@@ -326,7 +326,7 @@ CMD(clack_cmd_career_shop_buy)
     uint64_t since = c->event_seq;
     if (!clack_career_buy(c, item, &ce))
         return refused(err, &ce);
-    clack_session_changed(s);
+    clack_session_career_changed(s);
     return (add_status(c, result) && add_events(c, since, result)) || clack_oom(err);
 }
 
@@ -380,7 +380,7 @@ CMD(clack_cmd_career_staff_hire)
     uint32_t id = 0;
     if (!clack_career_hire(c, role, &id, &ce))
         return refused(err, &ce);
-    clack_session_changed(s);
+    clack_session_career_changed(s);
     return (cJSON_AddNumberToObject(result, "id", id) && add_status(c, result)) || clack_oom(err);
 }
 
@@ -393,7 +393,7 @@ CMD(clack_cmd_career_staff_fire)
     ClackCareerError ce;
     if (!clack_career_fire(c, (uint32_t)id, &ce))
         return refused(err, &ce);
-    clack_session_changed(s);
+    clack_session_career_changed(s);
     return add_status(c, result) || clack_oom(err);
 }
 
@@ -450,7 +450,7 @@ CMD(clack_cmd_career_grant_submit)
             clack_error_where(err, "args.chip");
         return false;
     }
-    clack_session_changed(s);
+    clack_session_career_changed(s);
     const ClackGrant *g = &c->data->grants[clack_career_find_grant(c->data, grant)];
     return (cJSON_AddStringToObject(result, "grant", g->id) && money(result, "paid", g->pay) &&
             cJSON_AddNumberToObject(result, "checks", rep.checks) && add_status(c, result) &&
@@ -517,7 +517,7 @@ CMD(clack_cmd_career_sheet_write)
     bool created = !clack_textset_find(&s->project->sheets, name);
     if (!clack_textset_set(&s->project->sheets, name, text))
         return clack_oom(err);
-    clack_session_changed(s);
+    clack_session_career_changed(s);
     return (cJSON_AddStringToObject(result, "name", name) &&
             cJSON_AddBoolToObject(result, "created", created) &&
             cJSON_AddNumberToObject(result, "inputs", sh.n_inputs) &&
@@ -532,7 +532,7 @@ CMD(clack_cmd_career_sheet_delete)
     if (!t)
         return false;
     clack_textset_remove(&s->project->sheets, t->name);
-    clack_session_changed(s);
+    clack_session_career_changed(s);
     return true;
 }
 
@@ -611,7 +611,7 @@ CMD(clack_cmd_career_machine_build)
     free(snapshot);
     if (!ok)
         return clack_oom(err);
-    clack_session_changed(s);
+    clack_session_career_changed(s);
     int32_t mi = clack_career_find_machine(c, name);
     return (machine_json(c, &c->machines[mi], result) && money(result, "money", c->money) &&
             add_events(c, since, result)) ||
@@ -653,10 +653,10 @@ CMD(clack_cmd_career_machine_commission)
             clack_error_where(err, "args.job");
         }
         /* Commissioning draws sample jobs: the career changed. */
-        clack_session_changed(s);
+        clack_session_career_changed(s);
         return false;
     }
-    clack_session_changed(s);
+    clack_session_career_changed(s);
     int32_t mi = clack_career_find_machine(c, name);
     return (machine_json(c, &c->machines[mi], result) &&
             cJSON_AddNumberToObject(result, "samples", rep.samples) &&

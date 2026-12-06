@@ -170,7 +170,7 @@ CMD(clack_cmd_sim_open)
         return clack_oom(err);
     }
     clack_session_close_bench(s);
-    s->bench = (ClackBench){chip, e, sim, s->revision, 0};
+    s->bench = (ClackBench){chip, e, sim, s->design_revision, 0};
 
     const ClackNetlist *nl = clack_elab_netlist(e);
     cJSON *pins = NULL;
@@ -214,7 +214,7 @@ CMD(clack_cmd_sim_status)
     return (cJSON_AddBoolToObject(result, "open", true) && add_state(s, result) &&
             cJSON_AddBoolToObject(result, "board", is_board(s, b->chip)) &&
             /* The design changed since sim.open: open it again to see the edits. */
-            cJSON_AddBoolToObject(result, "stale", b->revision != s->revision) &&
+            cJSON_AddBoolToObject(result, "stale", b->revision != s->design_revision) &&
             cJSON_AddNumberToObject(result, "diagnostics", clack_sim_diag_count(b->sim))) ||
            clack_oom(err);
 }
@@ -501,7 +501,7 @@ static const ClackElab *elab_for(ClackSession *s, const char *chip, ClackElab **
 {
     *own = NULL;
     const ClackBench *b = &s->bench;
-    if (b->elab && strcmp(b->chip, chip) == 0 && b->revision == s->revision)
+    if (b->elab && strcmp(b->chip, chip) == 0 && b->revision == s->design_revision)
         return b->elab;
     *own = clack_elaborate(s->project->design, chip);
     return *own;

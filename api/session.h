@@ -29,7 +29,7 @@ typedef struct {
     char *chip;        /* NULL: nothing open */
     ClackElab *elab;
     ClackSim *sim;
-    uint64_t revision; /* the project revision it was built from */
+    uint64_t revision; /* the design revision it was built from */
     uint32_t diags_seen; /* runtime diagnostics already reported */
 } ClackBench;
 
@@ -39,6 +39,7 @@ typedef struct ClackSession {
     char *project_path;        /* the project's folder; NULL until saved or opened */
     uint64_t revision;         /* bumped by every change to the project */
     uint64_t saved_revision;   /* the revision last loaded or saved */
+    uint64_t design_revision;  /* bumped by changes to the design only */
     ClackBench bench;
     /* The game data (data/career), loaded once. NULL only if the embedded
      * data is broken (a bug): data_error says why. */
@@ -52,6 +53,9 @@ void clack_session_free(ClackSession *session);
 
 /* Records a change to the project. */
 void clack_session_changed(ClackSession *session);
+/* The same for a change to the career only: the design is untouched, so the
+ * bench stays current. */
+void clack_session_career_changed(ClackSession *session);
 
 /* Replaces the project (taking ownership) and its path (copied; may be
  * NULL), closing the bench. False when out of memory (nothing changes, and

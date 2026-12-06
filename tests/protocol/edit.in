@@ -1,0 +1,17 @@
+{"id":1,"cmd":"chip.write","args":{"text":"chip T\n  form panel\nend\n"}}
+{"id":2,"cmd":"edit.part.place","args":{"chip":"T","kind":"SWITCH","at":[0,0]}}
+{"id":3,"cmd":"edit.part.place","args":{"chip":"T","kind":"RELAY","name":"k","at":[6,0],"poles":2}}
+{"id":4,"cmd":"edit.part.place","args":{"chip":"T","kind":"LAMP","at":[16,0],"rot":1}}
+{"id":5,"cmd":"edit.part.place","args":{"chip":"T","kind":"SWITCH","at":[0,6]}}
+{"id":6,"cmd":"edit.part.place","args":{"chip":"T","kind":"FROB","at":[0,0]}}
+{"id":7,"cmd":"edit.part.place","args":{"chip":"T","kind":"LAMP","name":"k","at":[0,9]}}
+{"id":8,"cmd":"edit.part.place","args":{"chip":"T","kind":"chip:NOPE","at":[0,12]}}
+{"id":9,"cmd":"edit.connect","args":{"chip":"T","from":"S0.NO1","to":"k.C1"}}
+{"id":10,"cmd":"edit.connect","args":{"chip":"T","from":"k.NO1","to":"L0.A"}}
+{"id":11,"cmd":"edit.part.move","args":{"chip":"T","part":"k","at":[6,3]}}
+{"id":12,"cmd":"edit.part.move","args":{"chip":"T","part":"nobody","at":[6,3]}}
+{"id":13,"cmd":"edit.wire.delete","args":{"chip":"T","index":0}}
+{"id":14,"cmd":"edit.wire.delete","args":{"chip":"T","index":7}}
+{"id":15,"cmd":"edit.part.delete","args":{"chip":"T","part":"S1"}}
+{"id":16,"cmd":"edit.part.delete","args":{"chip":"T","part":"k"}}
+{"id":17,"cmd":"chip.read","args":{"name":"T"}}

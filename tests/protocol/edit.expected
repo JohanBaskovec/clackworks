@@ -1,0 +1,17 @@
+{"id":1,"ok":true,"result":{"chips":[{"name":"T","created":true,"errors":0,"warnings":0,"diagnostics":[]}]}}
+{"id":2,"ok":true,"result":{"part":"S0","at":[0,0]}}
+{"id":3,"ok":true,"result":{"part":"k","at":[6,0]}}
+{"id":4,"ok":true,"result":{"part":"L0","at":[16,0]}}
+{"id":5,"ok":true,"result":{"part":"S1","at":[0,6]}}
+{"id":6,"ok":false,"error":{"code":"invalid_args","message":"unknown part kind 'FROB' (chip instances are chip:NAME)","where":"args.kind"}}
+{"id":7,"ok":false,"error":{"code":"already_exists","message":"chip T already has a part k","where":"args.name"}}
+{"id":8,"ok":false,"error":{"code":"not_found","message":"there is no chip NOPE to place in T","where":"args.kind"}}
+{"id":9,"ok":true,"result":{"wire":{"points":["2,0","6,0"],"width":1}}}
+{"id":10,"ok":true,"result":{"wire":{"points":["12,1","15,1","15,0","16,0"],"width":1}}}
+{"id":11,"ok":true,"result":{"part":"k","at":[6,3],"wires_rerouted":2,"wires_dropped":0}}
+{"id":12,"ok":false,"error":{"code":"not_found","message":"chip T has no part nobody","where":"args.part"}}
+{"id":13,"ok":true,"result":{"wires":1}}
+{"id":14,"ok":false,"error":{"code":"not_found","message":"chip T has 1 wires","where":"args.index"}}
+{"id":15,"ok":true,"result":{"part":"S1","wires_removed":0}}
+{"id":16,"ok":true,"result":{"part":"k","wires_removed":1}}
+{"id":17,"ok":true,"result":{"name":"T","text":"# clackworks chip v1\nchip T\n  form panel\n  part LAMP L0 at 16,0 rot 1\n  part SWITCH S0 at 0,0 poles 1\nend\n"}}

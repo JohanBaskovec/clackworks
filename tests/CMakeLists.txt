@@ -42,3 +42,13 @@ set_tests_properties(cli.version PROPERTIES
     PASS_REGULAR_EXPRESSION "^clackworks ${PROJECT_VERSION}\r?\n$")
 add_test(NAME cli.unknown_option COMMAND clackworks --bogus)
 set_tests_properties(cli.unknown_option PROPERTIES WILL_FAIL TRUE)
+
+# The GUI, offscreen, driven by a script through every screen.
+if(CLACK_GUI)
+    add_test(NAME gui.smoke
+        COMMAND ${CMAKE_COMMAND}
+            -DBIN=$<TARGET_FILE:clackworks>
+            -DSCRIPT=${CMAKE_CURRENT_SOURCE_DIR}/gui/smoke.run
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/gui_smoke
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/run_gui_smoke.cmake)
+endif()

@@ -12,7 +12,7 @@
       "name": "asan",
       "displayName": "Debug with AddressSanitizer + UBSan (GCC/Clang)",
       "binaryDir": "${sourceDir}/build/asan",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "CLACK_SANITIZE": "ON" }
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "CLACK_SANITIZE": "ON", "CLACK_GUI": "OFF" }
     },
     {
       "name": "release",

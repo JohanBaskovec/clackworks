@@ -1,0 +1,34 @@
+# GUI smoke test (tests/run_gui_smoke.cmake): every screen, driven by clicks.
+# Positions assume the default 1280x800 window.
+{"id":1,"cmd":"chip.write","args":{"text":"chip BOARD\n  form panel\n  part VDD v at 0,-4\n  part GND g at 20,14\n  part SWITCH s at 0,0\n  part RELAY k at 6,0\n  part LAMP l at 16,0\n  net vdd = v.P, s.COM1, k.COM1\n  net gnd = g.P, k.C2, l.B\nend\n"}}
+{"id":2,"cmd":"project.settings.set","args":{"top":"BOARD"}}
+{"id":3,"cmd":"edit.connect","args":{"chip":"BOARD","from":"s.NO1","to":"k.C1"}}
+{"id":4,"cmd":"edit.connect","args":{"chip":"BOARD","from":"k.NO1","to":"l.A"}}
+# The desk: pick up a page, write an answer, send it; hire a computer.
+@5 click 120 170
+@8 type 11
+@11 key Return
+@14 click 860 304
+@30 shot desk.bmp
+# The drawing board: work the switch; place a relay; route a wire.
+@31 click 217 20
+@34 click 275 258
+@60 click 84 240
+@62 click 900 500
+@64 key Escape
+@66 click 84 95
+@68 click 900 500
+@70 rclick 900 500
+@72 shot board.bmp
+# Grants: pick one, show a hint, submit the board.
+@73 click 398 20
+@75 click 160 230
+@77 click 440 190
+@79 click 910 248
+@81 shot grants.bmp
+# Machines: build the board, save the sheet, try to commission.
+@82 click 540 20
+@84 click 120 133
+@86 click 1180 107
+@88 click 325 348
+@90 shot machines.bmp

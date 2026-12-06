@@ -30,6 +30,12 @@ void clack_session_free(ClackSession *session)
 void clack_session_changed(ClackSession *session)
 {
     session->revision++;
+    session->design_revision++;
+}
+
+void clack_session_career_changed(ClackSession *session)
+{
+    session->revision++;
 }
 
 bool clack_session_set_project(ClackSession *session, ClackProject *project, const char *path)
@@ -45,6 +51,7 @@ bool clack_session_set_project(ClackSession *session, ClackProject *project, con
     session->project = project;
     session->project_path = p;
     session->revision++;
+    session->design_revision++;
     session->saved_revision = session->revision;
     return true;
 }
