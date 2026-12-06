@@ -23,6 +23,8 @@ file(WRITE ${WORK}/proj/career.clack "${career}owned relay_kit\n")
 set(ENV{SDL_VIDEO_DRIVER} offscreen)
 set(ENV{SDL_AUDIO_DRIVER} dummy)
 set(ENV{SDL_RENDER_DRIVER} software)
+# Keep the software renderer off OpenGL (the offscreen driver has none on macOS).
+set(ENV{SDL_FRAMEBUFFER_ACCELERATION} 0)
 execute_process(COMMAND ${BIN} proj --frames 92 --run ${SCRIPT}
     WORKING_DIRECTORY ${WORK} OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)

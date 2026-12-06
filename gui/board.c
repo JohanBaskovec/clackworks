@@ -309,7 +309,7 @@ static void fit_view(const Gui *g, Board *b, const ClackChip *c)
     }
     float bw = hi_x - lo_x + 2, bh = hi_y - lo_y + 2; /* grid units, a margin each side */
     float z = vw / bw < vh / bh ? vw / bw : vh / bh;
-    b->zoom = z < 12 ? 12 : z > 32 ? 32 : z;
+    b->zoom = z < 12.0f ? 12.0f : z > 32.0f ? 32.0f : z;
     b->pan_x = vx - (lo_x - 1) * b->zoom;
     b->pan_y = vy - (lo_y - 1) * b->zoom;
 }
@@ -586,7 +586,7 @@ static void canvas_input(Gui *g, Board *b, const ClackChip *c, const ScreenPin *
     /* Zoom around the mouse; pan with the right button or the arrow keys. */
     if (in && g->wheel != 0) {
         float nz = b->zoom * (g->wheel > 0 ? 1.15f : 1.0f / 1.15f);
-        nz = nz < 6 ? 6 : nz > 80 ? 80 : nz;
+        nz = nz < 6.0f ? 6.0f : nz > 80.0f ? 80.0f : nz;
         b->pan_x = g->mx - (float)gx * nz;
         b->pan_y = g->my - (float)gy * nz;
         b->zoom = nz;
@@ -742,7 +742,7 @@ void board_frame(Gui *g)
         for (uint32_t k = 0; k + 1 < w->n_pts; k++)
             ui_thick_line(g, sx(b, (double)w->pts[k].x / pitch), sy(b, (double)w->pts[k].y / pitch),
                           sx(b, (double)w->pts[k + 1].x / pitch),
-                          sy(b, (double)w->pts[k + 1].y / pitch), b->zoom >= 20 ? 3 : 2, col);
+                          sy(b, (double)w->pts[k + 1].y / pitch), b->zoom >= 20 ? 3.0f : 2.0f, col);
     }
     /* Abstract nets: thin lines from the first pin to the others. */
     for (uint32_t i = 0; i < c->n_nets; i++) {
