@@ -294,6 +294,62 @@ static void test_self_holding_cells_are_independent(void)
     clack_netlist_free(nl);
 }
 
+static void test_switches_and_buttons(void)
+{
+    /* A toggle switch lights a lamp through a relay; a push button sets a
+     * self-holding relay and a second button (NC) breaks the hold. */
+    ClackNetlist *nl = clack_netlist_new();
+    ClackNode coil = clack_netlist_add_node(nl, "coil"), out = clack_netlist_add_node(nl, "out");
+    uint32_t sw = clack_netlist_add_switch(nl);
+    CHECK(clack_netlist_add_switch_pole(nl, sw, CLACK_VDD, coil, CLACK_NONE));
+    uint32_t k = tc_relay(nl, coil);
+    clack_netlist_add_relay_pole(nl, k, CLACK_VDD, out, CLACK_NONE);
+    uint32_t lamp = clack_netlist_add_lamp(nl, out, CLACK_GND);
+
+    ClackNode hcoil = clack_netlist_add_node(nl, "hcoil"), hold = clack_netlist_add_node(nl, "hold");
+    uint32_t set = clack_netlist_add_switch(nl), reset = clack_netlist_add_switch(nl);
+    clack_netlist_add_switch_pole(nl, set, CLACK_VDD, hcoil, CLACK_NONE);
+    clack_netlist_add_switch_pole(nl, reset, CLACK_VDD, CLACK_NONE, hold);
+    uint32_t h = tc_relay(nl, hcoil);
+    clack_netlist_add_relay_pole(nl, h, hold, hcoil, CLACK_NONE);
+    CHECK_INT_EQ(clack_netlist_switch_count(nl), 3);
+    CHECK(clack_netlist_error(nl) == NULL);
+
+    ClackSim *sim = tc_start(nl, 1, CLACK_INIT_ZERO);
+    CHECK(clack_sim_settle(sim, TC_LONG));
+    CHECK(!clack_sim_lamp_lit(sim, lamp));
+    CHECK(clack_sim_set_switch(sim, sw, true));
+    CHECK(clack_sim_switch_on(sim, sw));
+    CHECK(clack_sim_settle(sim, TC_LONG));
+    CHECK(clack_sim_lamp_lit(sim, lamp));
+    CHECK(!clack_sim_set_switch(sim, 99, true));
+
+    /* A 50 ms press, released by a scheduled event. */
+    uint64_t t = clack_sim_time(sim);
+    clack_sim_set_switch(sim, set, true);
+    clack_sim_set_switch_at(sim, set, false, t + 50000000000u);
+    clack_sim_run_until(sim, t + 20000000000u);
+    CHECK(clack_sim_switch_on(sim, set));
+    CHECK(clack_sim_relay_pulled_in(sim, h));
+    CHECK(clack_sim_settle(sim, TC_LONG));
+    CHECK(!clack_sim_switch_on(sim, set));
+    CHECK(clack_sim_relay_pulled_in(sim, h)); /* holding itself */
+    t = clack_sim_time(sim);
+    clack_sim_set_switch(sim, reset, true);
+    clack_sim_set_switch_at(sim, reset, false, t + 50000000000u);
+    CHECK(clack_sim_settle(sim, TC_LONG));
+    CHECK(!clack_sim_relay_pulled_in(sim, h));
+
+    /* Switch positions survive a power cycle; relays don't. */
+    clack_sim_power(sim, false);
+    CHECK(clack_sim_switch_on(sim, sw));
+    clack_sim_power(sim, true);
+    CHECK(clack_sim_settle(sim, TC_LONG));
+    CHECK(clack_sim_lamp_lit(sim, lamp));
+    clack_sim_free(sim);
+    clack_netlist_free(nl);
+}
+
 void suite_relay(void)
 {
     RUN_TEST(test_relay_and_or_not);
@@ -307,4 +363,5 @@ void suite_relay(void)
     RUN_TEST(test_contact_shorting_the_supply);
     RUN_TEST(test_lamp_across_supply);
     RUN_TEST(test_self_holding_cells_are_independent);
+    RUN_TEST(test_switches_and_buttons);
 }

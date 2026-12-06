@@ -99,6 +99,8 @@ static ClackOhms nominal_resistance(const ClackSimParams *p, const ClackNetlist 
         return p->r_triode;
     case EL_CONTACT_NO:
     case EL_CONTACT_NC:
+    case EL_SWITCH_NO:
+    case EL_SWITCH_NC:
         return p->r_contact;
     case EL_LOAD:
         return nl->loads[el->ctrl].kind == LOAD_COIL ? p->r_coil : p->r_lamp;
@@ -167,6 +169,18 @@ static bool build_adjacency(ClackSim *s)
     if (!build_csr(s->n_relays, k, keys, items, &s->con_start, &s->con))
         goto done;
 
+    /* Switch contacts. */
+    k = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        const Element *e = &nl->elems[i];
+        if (e->kind == EL_SWITCH_NO || e->kind == EL_SWITCH_NC) {
+            keys[k] = e->ctrl;
+            items[k++] = i;
+        }
+    }
+    if (!build_csr(s->n_switches, k, keys, items, &s->sw_start, &s->sw_con))
+        goto done;
+
     ok = true;
 done:
     free(keys);
@@ -224,6 +238,8 @@ ClackSim *clack_sim_new(const ClackNetlist *nl, const ClackSimParams *params)
     uint32_t ne = s->n_elems = nl->elem_count;
     uint32_t nld = s->n_loads = nl->load_count;
     uint32_t nr = s->n_relays = nl->relay_count;
+    s->n_switches = nl->switch_count;
+    s->sw_on = calloc((size_t)s->n_switches + 1, 1);
     size_t nn1 = (size_t)nn + 1, ne1 = (size_t)ne + 1, nr1 = (size_t)nr + 1;
 
     clack_rng_seed(&s->rng, s->p.seed);
@@ -294,7 +310,7 @@ ClackSim *clack_sim_new(const ClackNetlist *nl, const ClackSimParams *params)
         !s->pull_in || !s->drop_out || !s->work || !s->g_nodes || !s->g_elems || !s->g_cond ||
         !s->edges || !s->adj_start || !s->adj || !s->d1d || !s->d0d || !s->d1p || !s->d0p ||
         !s->k1d || !s->k0d || !s->k1p || !s->k0p || !s->heap || !s->uf || !s->cs0 || !s->cs1 ||
-        !s->csx || !s->val_d || !s->val_p || !s->val_prev || !build_adjacency(s)) {
+        !s->csx || !s->val_d || !s->val_p || !s->val_prev || !s->sw_on || !build_adjacency(s)) {
         clack_sim_free(s);
         return NULL;
     }
@@ -335,7 +351,8 @@ void clack_sim_free(ClackSim *s)
         s->adj,         s->d1d,         s->d0d,           s->d1p,       s->d0p,
         s->k1d,         s->k0d,         s->k1p,           s->k0p,       s->heap,
         s->uf,          s->cs0,         s->cs1,           s->csx,       s->val_d,
-        s->val_p,       s->val_prev,    s->diags,
+        s->val_p,       s->val_prev,    s->diags,         s->sw_start,  s->sw_con,
+        s->sw_on,
     };
     for (size_t i = 0; i < sizeof arrays / sizeof arrays[0]; i++)
         free(arrays[i]);
@@ -561,6 +578,13 @@ static void apply_event(ClackSim *s, const ClackEvent *ev)
         if (ev->gen == s->arm_gen[i])
             armature_arrive(s, i, ev->value);
         break;
+    case EV_SWITCH:
+        if (i < s->n_switches && s->sw_on[i] != ev->value) {
+            s->sw_on[i] = ev->value;
+            for (uint32_t k = s->sw_start[i]; k < s->sw_start[i + 1]; k++)
+                clack_sim_mark_dirty(s, s->sw_con[k]);
+        }
+        break;
     case EV_BOUNCE:
         if (ev->gen == s->bounce_gen[i] && s->armature[i] != ARM_MOVING &&
             s->bounce_open[i] != ev->value) {
@@ -747,6 +771,30 @@ ClackValue clack_sim_value(const ClackSim *s, ClackNode n)
     if (n >= s->n_nodes || !s->powered)
         return CLACK_X;
     return (ClackValue)s->value[n];
+}
+
+bool clack_sim_set_switch(ClackSim *s, uint32_t sw, bool on)
+{
+    if (sw >= s->n_switches)
+        return false;
+    ClackEvent ev = {.time = s->now, .index = sw, .kind = EV_SWITCH, .value = (uint8_t)on};
+    apply_event(s, &ev);
+    return true;
+}
+
+bool clack_sim_set_switch_at(ClackSim *s, uint32_t sw, bool on, uint64_t t)
+{
+    if (sw >= s->n_switches)
+        return false;
+    if (!s->powered || t <= s->now)
+        return clack_sim_set_switch(s, sw, on);
+    push_event(s, t, EV_SWITCH, sw, (uint8_t)on, 0);
+    return true;
+}
+
+bool clack_sim_switch_on(const ClackSim *s, uint32_t sw)
+{
+    return sw < s->n_switches && s->sw_on[sw];
 }
 
 bool clack_sim_relay_pulled_in(const ClackSim *s, uint32_t relay)

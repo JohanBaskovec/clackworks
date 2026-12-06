@@ -97,7 +97,17 @@ bool clack_netlist_add_relay_pole(ClackNetlist *nl, uint32_t relay, ClackNode co
 /* An incandescent lamp between a and b: a load. Returns the lamp's index. */
 uint32_t clack_netlist_add_lamp(ClackNetlist *nl, ClackNode a, ClackNode b);
 
+/*
+ * A hand-operated switch (a toggle switch or a push button, design.md §8.1)
+ * with up to 4 poles: COM connects to NO while it is on (pressed) and to NC
+ * while it is off. The simulator's clack_sim_set_switch operates it.
+ */
+uint32_t clack_netlist_add_switch(ClackNetlist *nl);
+bool clack_netlist_add_switch_pole(ClackNetlist *nl, uint32_t sw, ClackNode com, ClackNode no,
+                                   ClackNode nc);
+
 uint32_t clack_netlist_relay_count(const ClackNetlist *nl);
+uint32_t clack_netlist_switch_count(const ClackNetlist *nl);
 uint32_t clack_netlist_lamp_count(const ClackNetlist *nl);
 
 #endif

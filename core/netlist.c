@@ -61,6 +61,7 @@ void clack_netlist_free(ClackNetlist *nl)
     free(nl->loads);
     free(nl->relays);
     free(nl->lamp_load);
+    free(nl->switch_poles);
     free(nl);
 }
 
@@ -277,6 +278,47 @@ uint32_t clack_netlist_add_lamp(ClackNetlist *nl, ClackNode a, ClackNode b)
         return CLACK_NONE;
     nl->lamp_load[nl->lamp_count] = load;
     return nl->lamp_count++;
+}
+
+uint32_t clack_netlist_add_switch(ClackNetlist *nl)
+{
+    if (!grow((void **)&nl->switch_poles, &nl->switch_cap, nl->switch_count + 1,
+              sizeof(uint32_t))) {
+        fail(nl, "out of memory");
+        return CLACK_NONE;
+    }
+    nl->switch_poles[nl->switch_count] = 0;
+    return nl->switch_count++;
+}
+
+bool clack_netlist_add_switch_pole(ClackNetlist *nl, uint32_t sw, ClackNode com, ClackNode no,
+                                   ClackNode nc)
+{
+    if (sw >= nl->switch_count) {
+        fail(nl, "switch pole: no switch %u", (unsigned)sw);
+        return false;
+    }
+    if (nl->switch_poles[sw] >= 4) {
+        fail(nl, "switch pole: a switch has at most 4 poles");
+        return false;
+    }
+    if (!check_node(nl, com, "switch pole COM"))
+        return false;
+    if (no != CLACK_NONE && !check_node(nl, no, "switch pole NO"))
+        return false;
+    if (nc != CLACK_NONE && !check_node(nl, nc, "switch pole NC"))
+        return false;
+    if (no != CLACK_NONE && add_elem(nl, EL_SWITCH_NO, com, no, sw, 0) == CLACK_NONE)
+        return false;
+    if (nc != CLACK_NONE && add_elem(nl, EL_SWITCH_NC, com, nc, sw, 0) == CLACK_NONE)
+        return false;
+    nl->switch_poles[sw]++;
+    return true;
+}
+
+uint32_t clack_netlist_switch_count(const ClackNetlist *nl)
+{
+    return nl->switch_count;
 }
 
 uint32_t clack_netlist_relay_count(const ClackNetlist *nl)

@@ -67,6 +67,9 @@ uint32_t clack_elab_lookup(const ClackElab *e, const char *path, ClackNode *node
 /* Relays and lamps by instance path; CLACK_NONE if not found. */
 uint32_t clack_elab_find_relay(const ClackElab *e, const char *path);
 uint32_t clack_elab_find_lamp(const ClackElab *e, const char *path);
+/* Switches and buttons (the simulator's switch index); *button tells which. */
+uint32_t clack_elab_find_switch(const ClackElab *e, const char *path, bool *button);
+bool clack_elab_switch_is_button(const ClackElab *e, uint32_t sw);
 
 /* The top chip's pins, in declaration order. */
 uint32_t clack_elab_pin_count(const ClackElab *e);
@@ -75,7 +78,8 @@ const ClackPinDef *clack_elab_pin(const ClackElab *e, uint32_t i);
 const ClackNode *clack_elab_pin_nodes(const ClackElab *e, uint32_t i);
 
 /* Every named thing, for listings: entry i's path and width (nodes via
- * clack_elab_lookup). Kinds: 0 node, 1 relay, 2 lamp. */
+ * clack_elab_lookup). Kinds: 0 node, 1 relay, 2 lamp, 3 switch or button
+ * (entry.width is then unused; see clack_elab_find_switch). */
 uint32_t clack_elab_entry_count(const ClackElab *e);
 const char *clack_elab_entry(const ClackElab *e, uint32_t i, uint32_t *width, int *kind);
 

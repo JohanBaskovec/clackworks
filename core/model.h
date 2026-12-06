@@ -48,6 +48,8 @@ typedef enum {
     CLACK_PART_PMOS,
     CLACK_PART_SPLIT,
     CLACK_PART_PROBE,
+    CLACK_PART_SWITCH, /* a toggle switch the player flips (design.md §8.1) */
+    CLACK_PART_BUTTON, /* a push button: closed only while pressed */
     CLACK_PART_KIND_COUNT
 } ClackPartKind;
 
@@ -73,7 +75,7 @@ typedef struct {
     /* Parameters; which ones apply depends on the kind. */
     uint32_t w;      /* MOS width (default 1) */
     ClackOhms r;     /* RESISTOR, PULLUP, PULLDOWN */
-    uint32_t poles;  /* RELAY (default 1) */
+    uint32_t poles;  /* RELAY, SWITCH, BUTTON (default 1) */
     uint32_t width;  /* SPLIT: the bus width */
     uint32_t *split; /* SPLIT: widths of the pieces, low bits first */
     uint32_t n_split;

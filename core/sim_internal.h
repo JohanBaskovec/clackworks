@@ -16,6 +16,7 @@ enum {
     EV_ARM_DEPART, /* a relay armature leaves its position (value = destination) */
     EV_ARM_ARRIVE, /* ...and arrives (value = destination) */
     EV_BOUNCE,     /* the contacts just closed bounce (value = 1 open, 0 closed) */
+    EV_SWITCH,     /* a hand-operated switch changes (value = 1 on, 0 off) */
 };
 
 /* Relay armature positions. */
@@ -52,7 +53,7 @@ typedef struct {
 struct ClackSim {
     const ClackNetlist *nl;
     ClackSimParams p;
-    uint32_t n_nodes, n_elems, n_loads, n_relays;
+    uint32_t n_nodes, n_elems, n_loads, n_relays, n_switches;
 
     bool powered;
     bool failed;
@@ -84,6 +85,11 @@ struct ClackSim {
     uint32_t *inc_start, *inc; /* node -> elements with a terminal on it */
     uint32_t *ctl_start, *ctl; /* node -> elements it controls (gates, grids) */
     uint32_t *con_start, *con; /* relay -> its contact elements */
+    uint32_t *sw_start, *sw_con; /* switch -> its contact elements */
+
+    /* Per hand-operated switch: on (pressed). Kept across power cycles: it
+     * is the position of a lever, not an electrical state. */
+    uint8_t *sw_on;
 
     /* Per load and per relay. */
     uint8_t *load_on;

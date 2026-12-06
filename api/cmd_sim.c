@@ -334,6 +334,12 @@ static bool probe_one(ClackBench *b, const char *path, cJSON *list, const char *
         return (cJSON_AddStringToObject(o, "kind", "lamp") &&
                 cJSON_AddBoolToObject(o, "lit", clack_sim_lamp_lit(b->sim, k))) ||
                clack_oom(err);
+    bool button;
+    k = clack_elab_find_switch(b->elab, path, &button);
+    if (k != CLACK_NONE)
+        return (cJSON_AddStringToObject(o, "kind", button ? "button" : "switch") &&
+                cJSON_AddBoolToObject(o, "on", clack_sim_switch_on(b->sim, k))) ||
+               clack_oom(err);
     k = clack_elab_find_relay(b->elab, path);
     if (k != CLACK_NONE)
         return (cJSON_AddStringToObject(o, "kind", "relay") &&
@@ -550,7 +556,7 @@ CMD(clack_cmd_inspect_nets)
     const ClackElab *e = elab_for(s, chip, &own);
     if (!e)
         return clack_oom(err);
-    static const char *const kinds[] = {"node", "relay", "lamp"};
+    static const char *const kinds[] = {"node", "relay", "lamp", "switch"};
     size_t pl = strlen(prefix);
     uint32_t total = 0;
     cJSON *list = cJSON_AddArrayToObject(result, "nets");
@@ -563,16 +569,124 @@ CMD(clack_cmd_inspect_nets)
             continue;
         if (total++ >= limit)
             continue;
+        bool button = false;
+        if (kind == 3)
+            clack_elab_find_switch(e, path, &button);
+        const char *kind_name = button ? "button" : kinds[kind >= 0 && kind <= 3 ? kind : 0];
         cJSON *o = cJSON_CreateObject();
         ok = o != NULL;
         if (!o)
             break;
         cJSON_AddItemToArray(list, o);
         ok = cJSON_AddStringToObject(o, "path", path) &&
-             cJSON_AddStringToObject(o, "kind", kinds[kind >= 0 && kind <= 2 ? kind : 0]) &&
+             cJSON_AddStringToObject(o, "kind", kind_name) &&
              (kind != 0 || cJSON_AddNumberToObject(o, "width", w));
     }
     ok = ok && cJSON_AddNumberToObject(result, "total", total);
     clack_elab_free(own);
     return ok || clack_oom(err);
+}
+
+/* ------------------------------------------------------------------------ */
+/* devices.* — what a person can do from outside the machine (design.md §11) */
+
+#define DEFAULT_PRESS UINT64_C(200000000000) /* a press lasts 200 ms */
+
+CMD(clack_cmd_devices_view)
+{
+    (void)args;
+    ClackBench *b = bench(s, err);
+    if (!b)
+        return false;
+    cJSON *lamps = cJSON_AddArrayToObject(result, "lamps");
+    cJSON *switches = lamps ? cJSON_AddArrayToObject(result, "switches") : NULL;
+    bool ok = switches && clack_add_time(result, "time", clack_sim_time(b->sim));
+    for (uint32_t i = 0; ok && i < clack_elab_entry_count(b->elab); i++) {
+        int kind;
+        const char *path = clack_elab_entry(b->elab, i, NULL, &kind);
+        cJSON *o = NULL;
+        if (kind == 2) {
+            uint32_t k = clack_elab_find_lamp(b->elab, path);
+            ok = (o = cJSON_CreateObject()) != NULL;
+            if (o) {
+                cJSON_AddItemToArray(lamps, o);
+                ok = cJSON_AddStringToObject(o, "path", path) &&
+                     cJSON_AddBoolToObject(o, "lit", clack_sim_lamp_lit(b->sim, k));
+            }
+        } else if (kind == 3) {
+            bool button;
+            uint32_t k = clack_elab_find_switch(b->elab, path, &button);
+            ok = (o = cJSON_CreateObject()) != NULL;
+            if (o) {
+                cJSON_AddItemToArray(switches, o);
+                ok = cJSON_AddStringToObject(o, "path", path) &&
+                     cJSON_AddStringToObject(o, "kind", button ? "button" : "switch") &&
+                     cJSON_AddBoolToObject(o, "on", clack_sim_switch_on(b->sim, k));
+            }
+        }
+    }
+    return ok || clack_oom(err);
+}
+
+static uint32_t arg_switch(ClackBench *b, const cJSON *args, bool want_button, ClackError *err)
+{
+    const char *path = NULL;
+    if (!clack_arg_str(args, "path", true, &path, err))
+        return CLACK_NONE;
+    bool button;
+    uint32_t k = clack_elab_find_switch(b->elab, path, &button);
+    if (k == CLACK_NONE) {
+        clack_error_set(err, CLACK_ERR_NOT_FOUND, "chip %s has no switch or button at %s",
+                        b->chip, path);
+        clack_error_where(err, "args.path");
+    } else if (button != want_button) {
+        clack_error_set(err, CLACK_ERR_INVALID_ARGS, "%s is a %s: use %s", path,
+                        button ? "push button" : "toggle switch",
+                        button ? "devices.button.press" : "devices.switch.set");
+        clack_error_where(err, "args.path");
+        k = CLACK_NONE;
+    }
+    return k;
+}
+
+CMD(clack_cmd_devices_switch_set)
+{
+    ClackBench *b = bench(s, err);
+    bool on = false;
+    if (!b)
+        return false;
+    uint32_t k = arg_switch(b, args, false, err);
+    if (k == CLACK_NONE || !clack_arg_bool(args, "on", true, &on, err))
+        return false;
+    clack_sim_set_switch(b->sim, k, on);
+    clack_sim_run_until(b->sim, clack_sim_time(b->sim));
+    return add_state(s, result) || clack_oom(err);
+}
+
+CMD(clack_cmd_devices_button_press)
+{
+    ClackBench *b = bench(s, err);
+    uint64_t hold = DEFAULT_PRESS;
+    if (!b)
+        return false;
+    uint32_t k = arg_switch(b, args, true, err);
+    if (k == CLACK_NONE || !clack_arg_time(args, "time", false, &hold, err))
+        return false;
+    if (hold == 0) {
+        clack_error_set(err, CLACK_ERR_INVALID_ARGS, "a press lasts longer than 0");
+        clack_error_where(err, "args.time");
+        return false;
+    }
+    /* Pressed now, released by itself later; the simulation must run past
+     * the release for it to happen (sim.run). With the power off there is
+     * nothing to time it, so it is just pressed and released. */
+    uint64_t now = clack_sim_time(b->sim);
+    if (clack_sim_powered(b->sim)) {
+        clack_sim_set_switch(b->sim, k, true);
+        clack_sim_set_switch_at(b->sim, k, false, clack_add_sat(now, hold));
+        clack_sim_run_until(b->sim, now);
+    }
+    return (add_state(s, result) && clack_add_time(result, "release_time",
+                                                   clack_add_sat(now, hold))) ||
+           clack_oom(err);
 }

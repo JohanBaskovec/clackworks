@@ -189,7 +189,7 @@ static bool kind_takes(ClackPartKind k, const char *key)
     if (strcmp(key, "r") == 0)
         return k == CLACK_PART_RESISTOR || k == CLACK_PART_PULLUP || k == CLACK_PART_PULLDOWN;
     if (strcmp(key, "poles") == 0)
-        return k == CLACK_PART_RELAY;
+        return k == CLACK_PART_RELAY || k == CLACK_PART_SWITCH || k == CLACK_PART_BUTTON;
     if (strcmp(key, "width") == 0 || strcmp(key, "split") == 0)
         return k == CLACK_PART_SPLIT;
     if (strcmp(key, "tier") == 0)
@@ -675,6 +675,8 @@ char *clack_chipfile_write(const ClackChip *chip)
             clack_format_resistance(&sb, p->r);
             break;
         case CLACK_PART_RELAY:
+        case CLACK_PART_SWITCH:
+        case CLACK_PART_BUTTON:
             clack_sb_printf(&sb, " poles %u", (unsigned)p->poles);
             break;
         case CLACK_PART_SPLIT:

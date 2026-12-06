@@ -86,6 +86,10 @@ static uint8_t conduction(const ClackSim *s, uint32_t e)
     case EL_CONTACT_NC:
         return s->armature[el->ctrl] == ARM_REST && !s->bounce_open[el->ctrl] ? COND_ON
                                                                               : COND_OFF;
+    case EL_SWITCH_NO:
+        return s->sw_on[el->ctrl] ? COND_ON : COND_OFF;
+    case EL_SWITCH_NC:
+        return s->sw_on[el->ctrl] ? COND_OFF : COND_ON;
     default: /* resistors, diodes and loads always conduct */
         return COND_ON;
     }

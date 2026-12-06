@@ -30,6 +30,9 @@ CMD(clack_cmd_project_settings_get);
 CMD(clack_cmd_project_settings_set);
 
 /* cmd_sim.c */
+CMD(clack_cmd_devices_button_press);
+CMD(clack_cmd_devices_switch_set);
+CMD(clack_cmd_devices_view);
 CMD(clack_cmd_inspect_diagnostics);
 CMD(clack_cmd_inspect_nets);
 CMD(clack_cmd_power_cycle);

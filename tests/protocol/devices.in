@@ -1,0 +1,23 @@
+{"id":1,"cmd":"chip.write","args":{"text":"# a switch works a relay that lights a lamp; a button latches a relay\nchip PANEL\n  form panel\n  part VDD v\n  part GND g\n  part SWITCH s at 0,0\n  part RELAY k at 4,0\n  part LAMP l at 12,0\n  part BUTTON set at 0,6\n  part BUTTON reset at 0,10\n  part RELAY h at 4,6\n  part LAMP held at 12,6\n  net vdd = v.P, s.COM1, k.COM1, set.COM1, reset.COM1\n  net coil = s.NO1, k.C1\n  net out = k.NO1, l.A\n  net hcoil = set.NO1, h.NO1, h.C1, held.A\n  net hold = reset.NC1, h.COM1\n  net gnd = g.P, k.C2, l.B, h.C2, held.B\nend\n"}}
+{"id":2,"cmd":"chip.read","args":{"name":"PANEL"}}
+{"id":3,"cmd":"project.settings.set","args":{"top":"PANEL","timing":"unit"}}
+{"id":4,"cmd":"sim.open"}
+{"id":5,"cmd":"power.on"}
+{"id":6,"cmd":"sim.run","args":{"settle":true}}
+{"id":7,"cmd":"devices.view"}
+{"id":8,"cmd":"devices.switch.set","args":{"path":"s","on":true}}
+{"id":9,"cmd":"sim.run","args":{"settle":true}}
+{"id":10,"cmd":"probe.read","args":{"paths":["l","k","s"]}}
+{"id":11,"cmd":"devices.button.press","args":{"path":"set","time":5}}
+{"id":12,"cmd":"sim.step","args":{"ticks":2}}
+{"id":13,"cmd":"probe.read","args":{"paths":["set","h","held"]}}
+{"id":14,"cmd":"sim.run","args":{"settle":true}}
+{"id":15,"cmd":"devices.view"}
+{"id":16,"cmd":"devices.button.press","args":{"path":"reset","time":"10ps"}}
+{"id":17,"cmd":"sim.run","args":{"settle":true}}
+{"id":18,"cmd":"probe.read","args":{"paths":["h","held"]}}
+{"id":19,"cmd":"devices.switch.set","args":{"path":"set","on":true}}
+{"id":20,"cmd":"devices.button.press","args":{"path":"s"}}
+{"id":21,"cmd":"devices.switch.set","args":{"path":"nope","on":true}}
+{"id":22,"cmd":"inspect.nets","args":{"prefix":"top/s"}}
+{"id":23,"cmd":"inspect.parts","args":{"chip":"PANEL"}}

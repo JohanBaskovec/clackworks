@@ -507,8 +507,8 @@ General rules:
 
 | Device | Era | Pins | Behaviour |
 |---|---|---|---|
-| `SWITCH` | 1 | `COM`, `NO`, `NC` | Toggle switch (contact): COM connects to NO when on, to NC when off. Toggle with the mouse (or the protocol). Parameter `poles` (1–4). |
-| `BUTTON` | 1 | `COM`, `NO`, `NC` | Momentary contact. |
+| `SWITCH` | 1 | `COM1`, `NO1`, `NC1`, … per pole | Toggle switch (contact): COM connects to NO when on, to NC when off. Toggle with the mouse (or `devices.switch.set`). Parameter `poles` (1–4). Its position survives power cycles. |
+| `BUTTON` | 1 | as `SWITCH` | Momentary contact: closed while pressed (`devices.button.press`, held for a given time, default 200 ms). |
 | `TOGGLEBANK` | 1 | `COM` + `NO[N]` | A row of N toggle switches sharing a common terminal (front panels). |
 | `LAMP` / `LAMPBAR` | 1 | `A`, `B` / `A[N]` + common `B` | Incandescent lamp(s): a load that lights when current flows (§5.4), with a slight glow-up/fade. |
 | `NIXIE` | 2 | `ANODE`, `K0`–`K9` | Decimal display tube: a digit lights when current flows from the anode to its cathode. |
@@ -516,7 +516,7 @@ General rules:
 | `SEG7` | 5 | a–g, dp + common | One 7-segment digit, common-anode or common-cathode variant; the player drives each segment (no built-in decoder). |
 | `SPEAKER` | 6 | IN | Moves a speaker cone; the player produces sound by toggling it (SDL audio). |
 
-**Contact bounce** (realism setting, default on): switches and buttons bounce for a few milliseconds of sim time when they change, as mechanical contacts do. The player has to debounce in hardware or software.
+**Contact bounce** (realism setting, default on): switches and buttons bounce for a few milliseconds of sim time when they change, as mechanical contacts do. The player has to debounce in hardware or software. (Relay contacts bounce since M2; hand switches don't bounce yet.)
 
 ### 8.2 Paper tape
 Paper tape is the storage medium of eras 1–4. A **tape** is a physical object in the project: a strip of rows, each with up to 8 data holes plus a sprocket hole.
@@ -773,7 +773,7 @@ Command groups (non-exhaustive; every GUI action maps to one):
 - **tape**: `new`, `read` (view a tape's holes, like looking at it), `toggle` (one hole, the equivalent of a click), `loop` / `cut` (glue the ends together or cut them apart), `insert` / `remove` (put a tape into or take it out of a device)
 - **library**: `list`, `add`, `use`, `update` (chips and patterns, §4.2); `edit.array` places arrays
 - **state**: `save`, `load`, `list`, `delete` (save states; an agent can checkpoint before experiments and roll back)
-- **devices** — only what a person could do from outside the devices: `view` (lamps, nixies, LEDs, 7-seg), `printer.read` (teleprinter/teletype paper), `monitor.read` (`format`: `text` → rows of `#`/`.`; `png` → base64; plus status such as NO SIGNAL), `keyboard.type` (string), `keyboard.key` (named key, down/up), `serial.read` (terminal screen text), `serial.type`, `teletype.reader` / `teletype.punch` (switch on/off), `teletype.mode` (LINE / LOCAL), `perforator.mode` (ITA2 / row), `perforator.type` (characters, or rows of holes in row mode, key by key at mechanical speed), `switch.set`, `button.press`, `sequence` (a batch of device actions with delays, e.g. toggling a program in through a front panel)
+- **devices** — only what a person could do from outside the devices: `view` (lamps, switches and buttons so far; later nixies, LEDs, 7-seg), `printer.read` (teleprinter/teletype paper), `monitor.read` (`format`: `text` → rows of `#`/`.`; `png` → base64; plus status such as NO SIGNAL), `keyboard.type` (string), `keyboard.key` (named key, down/up), `serial.read` (terminal screen text), `serial.type`, `teletype.reader` / `teletype.punch` (switch on/off), `teletype.mode` (LINE / LOCAL), `perforator.mode` (ITA2 / row), `perforator.type` (characters, or rows of holes in row mode, key by key at mechanical speed), `switch.set`, `button.press`, `sequence` (a batch of device actions with delays, e.g. toggling a program in through a front panel)
 - **test**: `run` (a saved bench by name, or bench text → per-check results), `list`, `read`, `write`, `delete` (the project's `tests/*.test`)
 
 **The bench (M3).** The simulation a session looks at is one chip on the bench: `sim.open` elaborates a chip (by default the top chip) and builds its simulator with the power off; `power.on` starts it from 0 V; `sim.step` / `sim.run` advance time; `probe.read` reads values. The bench keeps the design as it was when opened: after edits, `sim.status` reports it as `stale` until it is opened again. `probe.pins.set` drives a chip opened on its own; on the top chip (the board) it is refused. Commands that change the design return what they changed and, for `chip.write`, each chip's diagnostics, so an agent sees its mistakes immediately.

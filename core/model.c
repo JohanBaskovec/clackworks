@@ -38,6 +38,7 @@ static const struct {
     [CLACK_PART_DIODE] = {"DIODE", 2},      [CLACK_PART_TRIODE] = {"TRIODE", 2},
     [CLACK_PART_NMOS] = {"NMOS", 3},        [CLACK_PART_PMOS] = {"PMOS", 5},
     [CLACK_PART_SPLIT] = {"SPLIT", 1},      [CLACK_PART_PROBE] = {"PROBE", 1},
+    [CLACK_PART_SWITCH] = {"SWITCH", 1},    [CLACK_PART_BUTTON] = {"BUTTON", 1},
 };
 
 const char *clack_part_kind_name(ClackPartKind kind)
@@ -168,6 +169,18 @@ uint32_t clack_part_pins(const ClackPart *part, const ClackChip *def, ClackPartP
             add_pin(&l, name, 1, CLACK_DIR_INOUT, 6, y + 2);
         }
         break;
+    case CLACK_PART_SWITCH:
+    case CLACK_PART_BUTTON:
+        for (uint32_t i = 0; i < part->poles; i++) {
+            int64_t y = 3 * (int64_t)i;
+            snprintf(name, sizeof name, "COM%u", (unsigned)(i + 1));
+            add_pin(&l, name, 1, CLACK_DIR_INOUT, 0, y + 1);
+            snprintf(name, sizeof name, "NO%u", (unsigned)(i + 1));
+            add_pin(&l, name, 1, CLACK_DIR_INOUT, 2, y);
+            snprintf(name, sizeof name, "NC%u", (unsigned)(i + 1));
+            add_pin(&l, name, 1, CLACK_DIR_INOUT, 2, y + 2);
+        }
+        break;
     case CLACK_PART_SPLIT:
         add_pin(&l, "BUS", part->width, CLACK_DIR_INOUT, 0, 0);
         if (part->n_split) {
@@ -217,6 +230,9 @@ ClackPoint clack_part_size(const ClackPart *part, const ClackChip *def)
         return (ClackPoint){2, 2};
     case CLACK_PART_RELAY:
         return (ClackPoint){6, part->poles ? 3 * (int64_t)part->poles - 1 : 2};
+    case CLACK_PART_SWITCH:
+    case CLACK_PART_BUTTON:
+        return (ClackPoint){2, part->poles ? 3 * (int64_t)part->poles - 1 : 2};
     case CLACK_PART_SPLIT: {
         uint32_t n = part->n_split ? part->n_split : part->width;
         return (ClackPoint){1, n > 1 ? (int64_t)n - 1 : 0};

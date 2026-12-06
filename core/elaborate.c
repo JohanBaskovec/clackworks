@@ -25,7 +25,7 @@
 
 #define MAX_DEPTH 64 /* deeper than any sensible design; stops runaway recursion */
 
-enum { ENTRY_NODE, ENTRY_RELAY, ENTRY_LAMP };
+enum { ENTRY_NODE, ENTRY_RELAY, ENTRY_LAMP, ENTRY_SWITCH };
 enum { PRIO_PIN, PRIO_NET, PRIO_PART_PIN }; /* naming preference, best first */
 
 typedef struct {
@@ -54,6 +54,12 @@ typedef struct {
     uint32_t a, b;
 } PLamp;
 
+typedef struct {
+    uint32_t poles;
+    uint32_t com[4], no[4], nc[4];
+    bool button;
+} PSwitch;
+
 struct ClackElab {
     ClackNetlist *nl;
     ClackDiagnostic *diags;
@@ -67,6 +73,8 @@ struct ClackElab {
     ClackPinDef *pins; /* the top chip's pins (names owned) */
     uint32_t n_pins;
     uint32_t *pin_first; /* into ids */
+    uint8_t *switch_button; /* per switch: it is a push button */
+    uint32_t n_switches;
 };
 
 typedef struct {
@@ -83,6 +91,8 @@ typedef struct {
     uint32_t n_relays, cap_relays;
     PLamp *lamps;
     uint32_t n_lamps, cap_lamps;
+    PSwitch *switches;
+    uint32_t n_switches, cap_switches;
     const ClackChip *stack[MAX_DEPTH];
     uint32_t depth;
 } Builder;
@@ -455,7 +465,8 @@ static bool on_stack(const Builder *b, const ClackChip *c)
 
 static bool part_allowed_on_die(ClackPartKind k)
 {
-    return k != CLACK_PART_RELAY && k != CLACK_PART_LAMP && k != CLACK_PART_TRIODE;
+    return k != CLACK_PART_RELAY && k != CLACK_PART_LAMP && k != CLACK_PART_TRIODE &&
+           k != CLACK_PART_SWITCH && k != CLACK_PART_BUTTON;
 }
 
 /* Builds the terminal list: the chip's pins, its parts' pins, its wires. */
@@ -707,6 +718,26 @@ static void elab_part(Local *l, uint32_t p)
         if (en)
             en->first = b->n_relays;
         b->n_relays++;
+        break;
+    }
+    case CLACK_PART_SWITCH:
+    case CLACK_PART_BUTTON: {
+        if (!grow(b, (void **)&b->switches, &b->cap_switches, b->n_switches + 1,
+                  sizeof *b->switches))
+            return;
+        PSwitch *sw = &b->switches[b->n_switches];
+        memset(sw, 0, sizeof *sw);
+        sw->poles = part->poles;
+        sw->button = part->kind == CLACK_PART_BUTTON;
+        for (uint32_t i = 0; i < part->poles; i++) {
+            sw->com[i] = G(3 * i);
+            sw->no[i] = G(1 + 3 * i);
+            sw->nc[i] = G(2 + 3 * i);
+        }
+        Entry *en = add_entry(b, join(b, l->path, "/", part->name), ENTRY_SWITCH, PRIO_PART_PIN);
+        if (en)
+            en->first = b->n_switches;
+        b->n_switches++;
         break;
     }
     case CLACK_PART_PROBE: {
@@ -987,6 +1018,18 @@ static bool finish(Builder *b, const ClackChip *top)
     }
     for (uint32_t i = 0; i < b->n_lamps; i++)
         clack_netlist_add_lamp(nl, N(b->lamps[i].a), N(b->lamps[i].b));
+    e->switch_button = calloc((size_t)b->n_switches + 1, 1);
+    if (!e->switch_button)
+        b->oom = true;
+    for (uint32_t i = 0; e->switch_button && i < b->n_switches; i++) {
+        const PSwitch *sw = &b->switches[i];
+        uint32_t k = clack_netlist_add_switch(nl);
+        for (uint32_t p = 0; p < sw->poles; p++)
+            clack_netlist_add_switch_pole(nl, k, N(sw->com[p]), N(sw->no[p]), N(sw->nc[p]));
+        e->switch_button[i] = sw->button;
+    }
+    if (e->switch_button)
+        e->n_switches = b->n_switches;
 
     /* The top chip's inputs can be driven from outside. */
     for (uint32_t i = 0; i < e->n_pins; i++) {
@@ -1058,6 +1101,7 @@ ClackElab *clack_elaborate(const ClackDesign *design, const char *top_chip)
     free(b.elems);
     free(b.relays);
     free(b.lamps);
+    free(b.switches);
     if (b.oom) {
         clack_elab_free(e);
         return NULL;
@@ -1070,6 +1114,7 @@ void clack_elab_free(ClackElab *e)
     if (!e)
         return;
     clack_netlist_free(e->nl);
+    free(e->switch_button);
     free(e->diags);
     for (uint32_t i = 0; i < e->n_entries; i++)
         free(e->entries[i].path);
@@ -1160,6 +1205,19 @@ uint32_t clack_elab_find_relay(const ClackElab *e, const char *path)
 uint32_t clack_elab_find_lamp(const ClackElab *e, const char *path)
 {
     return find_kind(e, path, ENTRY_LAMP);
+}
+
+uint32_t clack_elab_find_switch(const ClackElab *e, const char *path, bool *button)
+{
+    uint32_t k = find_kind(e, path, ENTRY_SWITCH);
+    if (button)
+        *button = k != CLACK_NONE && k < e->n_switches && e->switch_button[k];
+    return k;
+}
+
+bool clack_elab_switch_is_button(const ClackElab *e, uint32_t sw)
+{
+    return sw < e->n_switches && e->switch_button[sw];
 }
 
 uint32_t clack_elab_pin_count(const ClackElab *e)

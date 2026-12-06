@@ -354,6 +354,8 @@ static bool add_part(cJSON *list, const ClackDesign *d, const ClackChip *c, cons
         break;
     }
     case CLACK_PART_RELAY:
+    case CLACK_PART_SWITCH:
+    case CLACK_PART_BUTTON:
         ok = ok && cJSON_AddNumberToObject(o, "poles", p->poles);
         break;
     case CLACK_PART_SPLIT: {

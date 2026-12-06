@@ -20,6 +20,8 @@ typedef enum {
     EL_CONTACT_NO, /* ctrl = relay index; closed while the armature is pulled in */
     EL_CONTACT_NC, /* ctrl = relay index; closed while the armature is at rest */
     EL_LOAD,       /* ctrl = load index */
+    EL_SWITCH_NO,  /* ctrl = switch index; closed while the switch is on (or pressed) */
+    EL_SWITCH_NC,  /* ctrl = switch index; closed while it is off */
 } ElemKind;
 
 typedef struct {
@@ -62,6 +64,9 @@ struct ClackNetlist {
 
     uint32_t *lamp_load; /* lamp index -> load index */
     uint32_t lamp_count, lamp_cap;
+
+    uint32_t *switch_poles; /* per switch */
+    uint32_t switch_count, switch_cap;
 
     char error[256];
     bool failed;

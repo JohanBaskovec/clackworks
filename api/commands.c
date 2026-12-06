@@ -62,6 +62,8 @@ oom:
 /* The command table. Keep it sorted by name: commands.list shows it as is. */
 
 /* Argument lists. */
+static const char *const args_path_time[] = {"path", "time", NULL};
+static const char *const args_path_on[] = {"path", "on", NULL};
 static const char *const args_name[] = {"name", NULL};
 static const char *const args_name_form[] = {"name", "form", NULL};
 static const char *const args_from_to[] = {"from", "to", NULL};
@@ -90,6 +92,12 @@ static const ClackCommand commands[] = {
      args_text, clack_cmd_chip_write},
     {"commands.list", "List every command with a one-line summary and its arguments.", no_args,
      cmd_commands_list},
+    {"devices.button.press", "Press a push button; it is released after 'time' (default 200ms).",
+     args_path_time, clack_cmd_devices_button_press},
+    {"devices.switch.set", "Flip a toggle switch on or off.", args_path_on,
+     clack_cmd_devices_switch_set},
+    {"devices.view", "The lamps, switches and buttons on the bench and their states.", no_args,
+     clack_cmd_devices_view},
     {"edit.connect", "Auto-route a wire between two pins of a chip (\"part.pin\" or a chip pin).",
      args_chip_from_to, clack_cmd_edit_connect},
     {"inspect.diagnostics", "Design problems of a chip, and runtime problems if it is on the bench.",

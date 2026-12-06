@@ -135,6 +135,17 @@ bool clack_sim_settle(ClackSim *sim, uint64_t max_ticks);
 /* A node's current value; X while the power is off. */
 ClackValue clack_sim_value(const ClackSim *sim, ClackNode node);
 
+/*
+ * Operates a hand switch or button (design.md §8.1): on (pressed) closes its
+ * NO contacts and opens its NC ones. Takes effect at the current time; the
+ * _at variant at a later time (a button released after a press). A switch
+ * keeps its position across power cycles, but a scheduled change is lost
+ * when the power goes off. Hand switches don't bounce yet.
+ */
+bool clack_sim_set_switch(ClackSim *sim, uint32_t sw, bool on);
+bool clack_sim_set_switch_at(ClackSim *sim, uint32_t sw, bool on, uint64_t t);
+bool clack_sim_switch_on(const ClackSim *sim, uint32_t sw);
+
 /* True if the relay's armature is pulled in (it is neither at rest nor in
  * transit). Its NO contacts are closed, unless bouncing. */
 bool clack_sim_relay_pulled_in(const ClackSim *sim, uint32_t relay);
