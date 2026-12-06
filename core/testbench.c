@@ -400,12 +400,27 @@ static void record(Run *r, uint32_t line, const char *signal, const char *expect
     snprintf(f->actual, sizeof f->actual, "%s", actual);
 }
 
+/* A board has no pins: an input can be a switch or button of that name,
+ * worked the way a person would. */
+static bool set_switch(Run *r, uint32_t line, const char *name, const Val *v)
+{
+    bool button = false;
+    uint32_t sw = clack_elab_find_switch(r->e, name, &button);
+    if (sw == CLACK_NONE)
+        return run_error(r, line, "chip %s has no pin, switch or button %s", r->tb->chip, name);
+    if (v->kind != V_NUM || v->num > 1)
+        return run_error(r, line, "%s is a %s: it can only be 0 (off) or 1 (on)", name,
+                         button ? "button" : "switch");
+    clack_sim_set_switch(r->sim, sw, v->num == 1);
+    return true;
+}
+
 static bool set_input(Run *r, uint32_t line, const char *name, const Val *v)
 {
     ClackNode nodes[CLACK_MAX_WIDTH];
     uint32_t w = clack_elab_lookup(r->e, name, nodes, CLACK_MAX_WIDTH);
     if (w == 0)
-        return run_error(r, line, "chip %s has no pin %s", r->tb->chip, name);
+        return set_switch(r, line, name, v);
     if (v->kind == V_NUM && w < 64 && v->num >> w)
         return run_error(r, line, "%s doesn't fit in %s (%u bits)", v->text, name, (unsigned)w);
     for (uint32_t i = 0; i < w; i++) {
@@ -418,12 +433,29 @@ static bool set_input(Run *r, uint32_t line, const char *name, const Val *v)
     return true;
 }
 
+/* ...and an output a lamp: lit is 1, dark is 0. */
+static bool check_lamp(Run *r, uint32_t line, const char *name, const Val *v)
+{
+    uint32_t lamp = clack_elab_find_lamp(r->e, name);
+    if (lamp == CLACK_NONE)
+        return run_error(r, line, "chip %s has no pin, lamp or path %s", r->tb->chip, name);
+    if (v->kind == V_X)
+        return true;
+    if (v->num > 1)
+        return run_error(r, line, "%s is a lamp: it can only be 0 (dark) or 1 (lit)", name);
+    r->res->checks++;
+    bool lit = clack_sim_lamp_lit(r->sim, lamp);
+    if (lit != (v->num == 1))
+        record(r, line, name, v->num ? "1 (lit)" : "0 (dark)", lit ? "1 (lit)" : "0 (dark)");
+    return true;
+}
+
 static bool check(Run *r, uint32_t line, const char *name, const Val *v)
 {
     ClackNode nodes[CLACK_MAX_WIDTH];
     uint32_t w = clack_elab_lookup(r->e, name, nodes, CLACK_MAX_WIDTH);
     if (w == 0)
-        return run_error(r, line, "chip %s has no pin or path %s", r->tb->chip, name);
+        return check_lamp(r, line, name, v);
     if (v->kind == V_X)
         return true;
     if (w < 64 && v->num >> w)

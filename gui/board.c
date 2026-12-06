@@ -36,6 +36,11 @@ typedef struct Board {
     uint64_t bench_rev;
     bool panning;
     float pan_mx, pan_my;
+    /* Renaming the selected part: what is being typed, and for which part. */
+    bool renaming;
+    char rename_of[CLACK_NAME_MAX];
+    char new_name[CLACK_NAME_MAX];
+    char renamed_from[CLACK_NAME_MAX], renamed_to[CLACK_NAME_MAX]; /* the last rename */
 } Board;
 
 /* A pin on screen, with its value. */
@@ -132,6 +137,11 @@ static void open_bench(Gui *g, Board *b, const ClackChip *chip)
     if (b->want_power)
         gui_do(g, "power.on", NULL);
     for (uint32_t i = 0; i < n_on; i++) {
+        /* A path ends in the board part's name ("top/s"). */
+        char *last = strrchr(on[i], '/');
+        last = last ? last + 1 : on[i];
+        if (b->renamed_from[0] && strcmp(last, b->renamed_from) == 0)
+            snprintf(last, sizeof on[0] - (size_t)(last - on[i]), "%s", b->renamed_to);
         bool button = false;
         if (clack_elab_find_switch(bench->elab, on[i], &button) == CLACK_NONE || button)
             continue; /* deleted */
@@ -141,6 +151,7 @@ static void open_bench(Gui *g, Board *b, const ClackChip *chip)
         gui_do(g, "devices.switch.set", a);
     }
     free(on);
+    b->renamed_from[0] = '\0';
 }
 
 static void run_bench(Gui *g, Board *b)
@@ -481,7 +492,97 @@ static const ClackPartKind palette[] = {
     CLACK_PART_PMOS,
 };
 
-static void toolbar(Gui *g, Board *b)
+static void start_rename(Board *b, const ClackPart *p)
+{
+    b->renaming = true;
+    snprintf(b->rename_of, sizeof b->rename_of, "%s", p->name);
+    snprintf(b->new_name, sizeof b->new_name, "%s", p->name);
+}
+
+static void finish_rename(Gui *g, Board *b, const ClackChip *c)
+{
+    b->renaming = false;
+    if (!b->new_name[0] || strcmp(b->new_name, b->rename_of) == 0)
+        return;
+    cJSON *args = cJSON_CreateObject();
+    cJSON_AddStringToObject(args, "chip", c->name);
+    cJSON_AddStringToObject(args, "part", b->rename_of);
+    cJSON_AddStringToObject(args, "name", b->new_name);
+    if (gui_do(g, "edit.part.rename", args)) {
+        snprintf(b->selected, sizeof b->selected, "%s", b->new_name);
+        /* So a switch that was on stays on under its new name. */
+        snprintf(b->renamed_from, sizeof b->renamed_from, "%s", b->rename_of);
+        snprintf(b->renamed_to, sizeof b->renamed_to, "%s", b->new_name);
+    }
+}
+
+/* Typing a part's new name: letters, digits and _; Enter keeps it, Esc
+ * doesn't. Takes the keyboard while it lasts. */
+static void rename_input(Gui *g, Board *b, const ClackChip *c)
+{
+    if (!b->renaming)
+        return;
+    if (strcmp(b->selected, b->rename_of) != 0 || !clack_chip_find_part(c, b->rename_of)) {
+        b->renaming = false; /* the selection moved on */
+        return;
+    }
+    size_t n = strlen(b->new_name);
+    for (const char *t = g->typed; *t; t++) {
+        char ch = *t;
+        bool ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '_' ||
+                  (ch >= '0' && ch <= '9');
+        if (ok && n + 1 < sizeof b->new_name) {
+            b->new_name[n++] = ch;
+            b->new_name[n] = '\0';
+        }
+    }
+    if (gui_key(g, SDLK_BACKSPACE) && n > 0)
+        b->new_name[--n] = '\0';
+    if (gui_key(g, SDLK_ESCAPE))
+        b->renaming = false;
+    if (gui_key(g, SDLK_RETURN) || gui_key(g, SDLK_KP_ENTER))
+        finish_rename(g, b, c);
+}
+
+/* The selected part: what it is, and its name to change. */
+static void selected_panel(Gui *g, Board *b, const ClackChip *c, float x, float y, float w)
+{
+    const ClackPart *p = b->selected[0] ? clack_chip_find_part(c, b->selected) : NULL;
+    if (!p)
+        return;
+    ui_text(g, x, y, TEXT_SMALL * 1.5f, C_DIM,
+            p->kind == CLACK_PART_CHIP ? p->chip : clack_part_kind_name(p->kind));
+    y += 18;
+    float fh = 26;
+    if (b->renaming) {
+        ui_fill(g, x, y, w, fh, C_PAPER);
+        ui_frame(g, x, y, w, fh, C_ACCENT);
+        /* The end of a long name stays in view. */
+        const char *shown = b->new_name;
+        while (*shown && ui_text_width(shown, TEXT_NORMAL) > w - 14)
+            shown++;
+        ui_text(g, x + 4, y + 5, TEXT_NORMAL, C_INK, shown);
+        if ((g->now_ms / 500) % 2 == 0) {
+            float cx = x + 5 + ui_text_width(shown, TEXT_NORMAL);
+            ui_fill(g, cx, y + 4, 2, fh - 8, C_INK);
+        }
+        y += fh + 4;
+        if (ui_button(g, x, y, w / 2 - 2, 24, "OK", true))
+            finish_rename(g, b, c);
+        if (ui_button(g, x + w / 2 + 2, y, w / 2 - 2, 24, "Cancel", true))
+            b->renaming = false;
+    } else {
+        const char *shown = p->name;
+        while (*shown && ui_text_width(shown, TEXT_NORMAL) > w)
+            shown++;
+        ui_text(g, x, y + 5, TEXT_NORMAL, C_TEXT, shown);
+        y += fh + 4;
+        if (ui_button(g, x, y, w, 24, "Rename (F2)", true))
+            start_rename(b, p);
+    }
+}
+
+static void toolbar(Gui *g, Board *b, const ClackChip *c)
 {
     float x = 8, y = TOP + 10, w = TOOLBAR_W - 16;
     ui_fill(g, 0, TOP, TOOLBAR_W, (float)g->h - TOP, (Color){36, 37, 42, 255});
@@ -520,6 +621,7 @@ static void toolbar(Gui *g, Board *b)
         b->want_power = !powered;
         gui_do(g, powered ? "power.off" : "power.on", NULL);
     }
+    selected_panel(g, b, c, x, y + 54, w);
 }
 
 static void place_part(Gui *g, Board *b, const ClackChip *c, long gx, long gy)
@@ -576,7 +678,8 @@ static bool operate(Gui *g, const ClackPart *p)
     return true;
 }
 
-static void canvas_input(Gui *g, Board *b, const ClackChip *c, const ScreenPin *pins, uint32_t np)
+static void canvas_input(Gui *g, Board *b, const ClackChip *c, const ScreenPin *pins, uint32_t np,
+                         bool typing)
 {
     float cx0 = TOOLBAR_W, cy0 = TOP, cx1 = (float)g->w, cy1 = (float)g->h - INFO_H;
     bool in = g->mx >= cx0 && g->mx < cx1 && g->my >= cy0 && g->my < cy1 && !g->ui_hot;
@@ -606,21 +709,28 @@ static void canvas_input(Gui *g, Board *b, const ClackChip *c, const ScreenPin *
             b->pan_my = g->my;
         }
     }
+    bool keys = !b->renaming && !typing;
     float pan = 400.0f * g->dt;
-    if (gui_key(g, SDLK_LEFT))
+    if (keys && gui_key(g, SDLK_LEFT))
         b->pan_x += pan * 8;
-    if (gui_key(g, SDLK_RIGHT))
+    if (keys && gui_key(g, SDLK_RIGHT))
         b->pan_x -= pan * 8;
-    if (gui_key(g, SDLK_UP))
+    if (keys && gui_key(g, SDLK_UP))
         b->pan_y += pan * 8;
-    if (gui_key(g, SDLK_DOWN))
+    if (keys && gui_key(g, SDLK_DOWN))
         b->pan_y -= pan * 8;
-    if (gui_key(g, SDLK_ESCAPE)) {
+    if (keys && gui_key(g, SDLK_F2) && b->selected[0]) {
+        const ClackPart *p = clack_chip_find_part(c, b->selected);
+        if (p)
+            start_rename(b, p);
+        keys = false;
+    }
+    if (keys && gui_key(g, SDLK_ESCAPE)) {
         b->wire_from[0] = '\0';
         b->selected[0] = '\0';
         b->tool = TOOL_SELECT;
     }
-    if ((gui_key(g, SDLK_DELETE) || gui_key(g, SDLK_BACKSPACE)) && b->selected[0] &&
+    if (keys && (gui_key(g, SDLK_DELETE) || gui_key(g, SDLK_BACKSPACE)) && b->selected[0] &&
         clack_chip_find_part(c, b->selected)) {
         part_cmd(g, "edit.part.delete", c, b->selected, 0, 0, false);
         b->selected[0] = '\0';
@@ -632,8 +742,10 @@ static void canvas_input(Gui *g, Board *b, const ClackChip *c, const ScreenPin *
     case TOOL_SELECT:
         if (in && g->mouse_pressed) {
             bool shift = (g->mods & SDL_KMOD_SHIFT) != 0;
-            if (under && !shift && operate(g, under))
+            if (under && !shift && operate(g, under)) {
+                snprintf(b->selected, sizeof b->selected, "%s", under->name);
                 break;
+            }
             if (under) {
                 snprintf(b->selected, sizeof b->selected, "%s", under->name);
                 double pitch = (double)clack_form_pitch(c->form);
@@ -773,8 +885,11 @@ void board_frame(Gui *g)
         ui_circle(g, pins[i].x, pins[i].y, b->zoom >= 20 ? 3.5f : 2.5f, value_color(pins[i].value),
                   true);
 
-    toolbar(g, b);
-    canvas_input(g, b, c, pins, np);
+    /* Typing a name takes the keys before the board's shortcuts see them. */
+    bool typing = b->renaming;
+    rename_input(g, b, c);
+    toolbar(g, b, c);
+    canvas_input(g, b, c, pins, np, typing);
 
     /* Rubber band while wiring; a ghost while placing. */
     if (b->tool == TOOL_WIRE && b->wire_from[0]) {
@@ -810,7 +925,7 @@ void board_frame(Gui *g)
              (unsigned)c->n_parts, (unsigned)c->n_wires, career ? "   parts cost $" : "", cost,
              errors ? "   (has errors)" : "");
     static const char *const hints[] = {
-        "Click switches and buttons to work them. Drag to move parts (Shift for switches).",
+        "Click a switch to work it. Drag parts to move them (Shift for switches). F2 renames.",
         "Click a pin, then another, to route a wire. Right-click or Esc stops.",
         "Click a part or a wire to delete it.",
         "Click on the board to place the part. Esc to stop.",

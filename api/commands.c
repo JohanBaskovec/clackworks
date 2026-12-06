@@ -75,6 +75,7 @@ static const char *const args_part_place[] = {"chip", "kind", "name", "at", "pol
 static const char *const args_chip_part_at[] = {"chip", "part", "at", NULL};
 static const char *const args_chip_part[] = {"chip", "part", NULL};
 static const char *const args_chip_index[] = {"chip", "index", NULL};
+static const char *const args_part_rename[] = {"chip", "part", "name", NULL};
 static const char *const args_machine_sheet_job[] = {"machine", "sheet", "job", NULL};
 static const char *const args_path_time[] = {"path", "time", NULL};
 static const char *const args_path_on[] = {"path", "on", NULL};
@@ -157,6 +158,8 @@ static const ClackCommand commands[] = {
     {"edit.part.place", "Place a part of 'kind' at [x, y] (grid steps); named automatically "
      "unless 'name' is given.",
      args_part_place, clack_cmd_edit_part_place},
+    {"edit.part.rename", "Give a part a new name (nets follow).", args_part_rename,
+     clack_cmd_edit_part_rename},
     {"edit.wire.delete", "Delete wire number 'index' of a chip.", args_chip_index,
      clack_cmd_edit_wire_delete},
     {"inspect.diagnostics", "Design problems of a chip, and runtime problems if it is on the bench.",

@@ -10,9 +10,13 @@
 @11 key Return
 @14 click 860 304
 @30 shot desk.bmp
-# The drawing board: work the switch; place a relay; route a wire.
+# The drawing board: work the switch and rename it A; place a relay; route a wire.
 @31 click 217 20
 @34 click 275 258
+@36 key F2
+@38 key Backspace
+@40 type A
+@42 key Return
 @60 click 84 240
 @62 click 900 500
 @64 key Escape

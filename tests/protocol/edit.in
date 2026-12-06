@@ -15,3 +15,9 @@
 {"id":15,"cmd":"edit.part.delete","args":{"chip":"T","part":"S1"}}
 {"id":16,"cmd":"edit.part.delete","args":{"chip":"T","part":"k"}}
 {"id":17,"cmd":"chip.read","args":{"name":"T"}}
+{"id":18,"cmd":"edit.part.place","args":{"chip":"T","kind":"SWITCH","at":[0,6]}}
+{"id":19,"cmd":"chip.write","args":{"text":"chip U\n  form panel\n  part SWITCH S0 at 0,0\n  part LAMP L0 at 8,0\n  net y = S0.NO1, L0.A\nend\n"}}
+{"id":20,"cmd":"edit.part.rename","args":{"chip":"U","part":"S0","name":"A"}}
+{"id":21,"cmd":"edit.part.rename","args":{"chip":"U","part":"L0","name":"A"}}
+{"id":22,"cmd":"edit.part.rename","args":{"chip":"U","part":"L0","name":"9lives"}}
+{"id":23,"cmd":"chip.read","args":{"name":"U"}}

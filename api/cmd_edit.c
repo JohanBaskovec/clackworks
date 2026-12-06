@@ -318,3 +318,44 @@ CMD(clack_cmd_edit_wire_delete)
     clack_session_changed(s);
     return cJSON_AddNumberToObject(result, "wires", c->n_wires) || clack_oom(err);
 }
+
+CMD(clack_cmd_edit_part_rename)
+{
+    const char *name = NULL;
+    ClackChip *c = clack_arg_chip(s, args, "chip", true, err);
+    ClackPart *p = c ? arg_part(c, args, err) : NULL;
+    if (!p || !clack_arg_name(args, "name", true, &name, err))
+        return false;
+    if (strcmp(p->name, name) == 0)
+        return cJSON_AddStringToObject(result, "part", name) || clack_oom(err);
+    if (clack_chip_find_part(c, name)) {
+        clack_error_set(err, CLACK_ERR_EXISTS, "chip %s already has a part %s", c->name, name);
+        clack_error_where(err, "args.name");
+        return false;
+    }
+    char *n = clack_strdup(name);
+    if (!n)
+        return clack_oom(err);
+    /* Nets name the part in their endpoints. */
+    for (uint32_t i = 0; i < c->n_nets; i++)
+        for (uint32_t k = 0; k < c->nets[i].n_eps; k++) {
+            ClackEndpoint *ep = &c->nets[i].eps[k];
+            if (ep->part && strcmp(ep->part, p->name) == 0) {
+                char *m = clack_strdup(name);
+                if (!m) {
+                    free(n);
+                    return clack_oom(err);
+                }
+                free(ep->part);
+                ep->part = m;
+            }
+        }
+    char old[CLACK_NAME_MAX];
+    snprintf(old, sizeof old, "%s", p->name);
+    free(p->name);
+    p->name = n;
+    clack_session_changed(s);
+    return (cJSON_AddStringToObject(result, "part", name) &&
+            cJSON_AddStringToObject(result, "was", old)) ||
+           clack_oom(err);
+}

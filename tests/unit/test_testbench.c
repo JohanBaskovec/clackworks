@@ -37,6 +37,17 @@ static const char lib[] = "chip INV\n"
                           "  net clk = CLK, ci.A, s.EN\n  net clkb = ci.Y, m.EN\n"
                           "  net d = D, m.D\n  net mq = m.Q, s.D\n  net q = Q, s.Q\n"
                           "end\n"
+                          "chip BOARD\n" /* no pins: switches A, B and a lamp Y */
+                          "  form panel\n"
+                          "  part VDD v\n  part GND g\n"
+                          "  part SWITCH A\n  part SWITCH B\n  part BUTTON P\n"
+                          "  part RELAY ka\n  part RELAY kb\n  part LAMP Y\n"
+                          "  net vdd = v.P, ka.COM1\n"
+                          "  net a = A.NO1, ka.C1\n  net b = B.NO1, kb.C1\n"
+                          "  net sw = A.COM1, B.COM1, P.COM1, v.P\n"
+                          "  net mid = ka.NO1, kb.COM1\n  net y = kb.NO1, Y.A\n"
+                          "  net gnd = g.P, ka.C2, kb.C2, Y.B\n"
+                          "end\n"
                           "chip BUS4\n" /* passes a 4-bit bus through */
                           "  pin in D width 4\n  pin out Q width 4\n"
                           "  net x = D, Q\n"
@@ -159,6 +170,29 @@ static void test_bus_values(void)
     clack_test_result_free(&res);
 }
 
+/* A board has no pins: its switches and buttons are worked and its lamps
+ * read instead, as a person would. */
+static void test_switches_and_lamps(void)
+{
+    ClackTestResult res;
+    CHECK(run("test BOARD\ninputs A B\noutputs Y\n"
+              "0 0 -> 0\n0 1 -> 0\n1 0 -> 0\n1 1 -> 1\n0 0 -> 0\n",
+              &res));
+    CHECK_INT_EQ(res.checks, 5);
+    CHECK_INT_EQ(res.failed, 0);
+    clack_test_result_free(&res);
+    /* As an OR it fails, and says so in lamp terms. */
+    CHECK(!run("test BOARD\ninputs A B\noutputs Y\n0 1 -> 1\n", &res));
+    CHECK(res.ran);
+    CHECK_INT_EQ(res.failed, 1);
+    CHECK_STR_EQ(res.failures[0].expected, "1 (lit)");
+    CHECK_STR_EQ(res.failures[0].actual, "0 (dark)");
+    clack_test_result_free(&res);
+    /* Pins and paths still come first; buttons work too. */
+    CHECK(run("test BOARD\ninputs P\noutputs Y\n1 -> 0\nexpect y 0\n", &res));
+    clack_test_result_free(&res);
+}
+
 static void check_run_error(const char *src, const char *fragment)
 {
     ClackTestResult res;
@@ -172,7 +206,9 @@ static void check_run_error(const char *src, const char *fragment)
 static void test_run_errors(void)
 {
     check_run_error("test NOPE\ninputs A\noutputs Y\n0 -> 0\n", "there is no chip named NOPE");
-    check_run_error("test NAND2\ninputs Q\noutputs Y\n0 -> 0\n", "no pin Q");
+    check_run_error("test NAND2\ninputs Q\noutputs Y\n0 -> 0\n", "no pin, switch or button Q");
+    check_run_error("test BOARD\ninputs A\noutputs Z\n0 -> 0\n", "no pin, lamp or path Z");
+    check_run_error("test BOARD\ninputs A\noutputs Y\nz -> 0\n", "only be 0 (off) or 1");
     check_run_error("test NAND2\ninputs Y\noutputs A\n0 -> 0\n", "not an input");
     check_run_error("test BUS4\ninputs D\noutputs Q\n16 -> 0\n", "doesn't fit");
 }
@@ -210,6 +246,7 @@ void suite_testbench(void)
     RUN_TEST(test_internal_paths_and_floating_inputs);
     RUN_TEST(test_flip_flop_with_clock);
     RUN_TEST(test_bus_values);
+    RUN_TEST(test_switches_and_lamps);
     RUN_TEST(test_run_errors);
     RUN_TEST(test_parse_errors);
 }

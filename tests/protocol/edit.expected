@@ -15,3 +15,9 @@
 {"id":15,"ok":true,"result":{"part":"S1","wires_removed":0}}
 {"id":16,"ok":true,"result":{"part":"k","wires_removed":1}}
 {"id":17,"ok":true,"result":{"name":"T","text":"# clackworks chip v1\nchip T\n  form panel\n  part LAMP L0 at 16,0 rot 1\n  part SWITCH S0 at 0,0 poles 1\nend\n"}}
+{"id":18,"ok":true,"result":{"part":"S1","at":[0,6]}}
+{"id":19,"ok":true,"result":{"chips":[{"name":"U","created":true,"errors":0,"warnings":0,"diagnostics":[]}]}}
+{"id":20,"ok":true,"result":{"part":"A","was":"S0"}}
+{"id":21,"ok":false,"error":{"code":"already_exists","message":"chip U already has a part A","where":"args.name"}}
+{"id":22,"ok":false,"error":{"code":"invalid_args","message":"'name' must be a name: a letter or _, then letters, digits or _, at most 63 characters","where":"args.name"}}
+{"id":23,"ok":true,"result":{"name":"U","text":"# clackworks chip v1\nchip U\n  form panel\n  part SWITCH A at 0,0 poles 1\n  part LAMP L0 at 8,0\n  net y = A.NO1, L0.A\nend\n"}}
