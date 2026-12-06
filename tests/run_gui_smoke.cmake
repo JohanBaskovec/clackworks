@@ -25,7 +25,7 @@ set(ENV{SDL_AUDIO_DRIVER} dummy)
 set(ENV{SDL_RENDER_DRIVER} software)
 # Keep the software renderer off OpenGL (the offscreen driver has none on macOS).
 set(ENV{SDL_FRAMEBUFFER_ACCELERATION} 0)
-execute_process(COMMAND ${BIN} proj --frames 92 --run ${SCRIPT}
+execute_process(COMMAND ${BIN} proj --frames 106 --run ${SCRIPT}
     WORKING_DIRECTORY ${WORK} OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)
 if(NOT rc EQUAL 0)
     message(FATAL_ERROR "the GUI exited with ${rc}\n${out}${err}")

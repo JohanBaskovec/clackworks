@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "fixmath.h"
+#include "units.h"
 
 /*
  * How it works
@@ -575,9 +576,17 @@ static void connect_wires(Local *l)
                     connect(l, tw, &l->t[first_wire + wj], w->line);
                     touched = true;
                 }
-            if (!touched)
+            if (!touched) {
+                ClackStrBuf sb;
+                clack_sb_init(&sb);
+                clack_format_length(&sb, p.x, clack_form_pitch(c->form));
+                clack_sb_append_char(&sb, ',');
+                clack_format_length(&sb, p.y, clack_form_pitch(c->form));
+                char *at = clack_sb_take(&sb);
                 diag(l->b, CLACK_SEV_WARNING, "dangling_wire", c, w->line, l->path,
-                     "a wire end at line %u connects to nothing", (unsigned)w->line);
+                     "a wire end at %s connects to nothing", at ? at : "?");
+                free(at);
+            }
         }
         uint64_t len = wire_length(w);
         for (uint32_t i = 0; i < tw->width; i++)

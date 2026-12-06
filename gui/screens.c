@@ -227,8 +227,15 @@ void machines_frame(Gui *g)
             }
             y += 44;
             if (g->commission_result[0])
-                ui_text_wrapped(g, lx, y, lw, TEXT_NORMAL, C_TEXT, g->commission_result);
+                y += ui_text_wrapped(g, lx, y, lw, TEXT_NORMAL, C_TEXT, g->commission_result);
         }
+        /* The machine as it was built. */
+        const ClackMachine *mc = &c->machines[g->machine_sel];
+        y += 12;
+        ui_textf(g, lx, y, TEXT_SMALL * 1.5f, C_DIM, "%s as built (chip %s):", mc->name, mc->chip);
+        y += 18;
+        if ((float)g->h - 20 - y > 80)
+            board_machine_view(g, mc->name, mc->chip, lx, y, lw, (float)g->h - 20 - y);
     }
 
     /* The coding sheet editor. */

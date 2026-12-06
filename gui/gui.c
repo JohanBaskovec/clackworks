@@ -211,6 +211,8 @@ static const char *script_frame(Gui *g, const Script *sc, int frame, bool *relea
         } else if (strcmp(a->op, "up") == 0) {
             g->mouse_down = false;
             g->mouse_released = true;
+        } else if (strcmp(a->op, "move") == 0) {
+            /* the mouse is already there */
         } else if (strcmp(a->op, "rclick") == 0) {
             g->right_pressed = true;
         } else if (strcmp(a->op, "wheel") == 0) {

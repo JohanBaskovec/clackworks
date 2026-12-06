@@ -1,38 +1,62 @@
 # GUI smoke test (tests/run_gui_smoke.cmake): every screen, driven by clicks.
 # Positions assume the default 1280x800 window.
-{"id":1,"cmd":"chip.write","args":{"text":"chip BOARD\n  form panel\n  part VDD v at 0,-4\n  part GND g at 20,14\n  part SWITCH s at 0,0\n  part RELAY k at 6,0\n  part LAMP l at 16,0\n  net vdd = v.P, s.COM1, k.COM1\n  net gnd = g.P, k.C2, l.B\nend\n"}}
+{"id":1,"cmd":"chip.write","args":{"text":"chip BOARD\n  form panel\n  part VDD v at 0,-4\n  part GND g at 14,8\n  part SWITCH s at 0,0\n  part RELAY k at 6,0\n  part LAMP Y at 16,0\nend\n"}}
 {"id":2,"cmd":"project.settings.set","args":{"top":"BOARD"}}
-{"id":3,"cmd":"edit.connect","args":{"chip":"BOARD","from":"s.NO1","to":"k.C1"}}
-{"id":4,"cmd":"edit.connect","args":{"chip":"BOARD","from":"k.NO1","to":"l.A"}}
 # The desk: pick up a page, write an answer, send it; hire a computer.
 @5 click 120 170
 @8 type 11
 @11 key Return
 @14 click 860 304
 @30 shot desk.bmp
-# The drawing board: work the switch and rename it A; place a relay; route a wire.
+# The drawing board (a square is 32 px; grid 0,0 is at 437,309): work the
+# switch and rename it A; draw a NOT gate square by square; cross the +V wire
+# with a stray wire and rub its end out; place a relay.
 @31 click 217 20
-@34 click 275 258
+@34 click 469 341
 @36 key F2
 @38 key Backspace
 @40 type A
 @42 key Return
-@60 click 84 240
-@62 click 900 500
-@64 key Escape
-@66 click 84 95
-@68 click 900 500
-@70 rclick 900 500
-@72 shot board.bmp
+@44 click 84 95
+@46 down 437 181
+@47 move 405 181
+@48 move 405 341
+@49 up 437 341
+@51 down 501 309
+@52 up 629 309
+@54 down 629 373
+@55 move 629 565
+@56 up 885 565
+@58 down 437 181
+@59 move 821 181
+@60 up 821 309
+@62 down 821 373
+@63 move 949 373
+@64 up 949 309
+@66 down 1013 309
+@67 move 1013 565
+@68 up 885 565
+@70 down 725 117
+@71 move 725 437
+@72 up 725 437
+@74 click 84 127
+@76 down 725 405
+@77 move 725 437
+@78 up 725 437
+@80 click 84 240
+@82 click 693 437
+@84 key Escape
+@86 shot board.bmp
 # Grants: pick one, show a hint, submit the board.
-@73 click 398 20
-@75 click 160 230
-@77 click 440 190
-@79 click 910 248
-@81 shot grants.bmp
-# Machines: build the board, save the sheet, try to commission.
-@82 click 540 20
-@84 click 120 133
-@86 click 1180 107
-@88 click 325 348
-@90 shot machines.bmp
+@87 click 398 20
+@89 click 160 230
+@91 click 440 190
+@93 click 910 248
+@95 shot grants.bmp
+# Machines: build the board, save the sheet, try to commission; the built
+# machine is shown below.
+@96 click 540 20
+@98 click 120 133
+@100 click 1180 107
+@102 click 325 348
+@104 shot machines.bmp

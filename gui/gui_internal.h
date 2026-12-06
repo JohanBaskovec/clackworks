@@ -81,6 +81,7 @@ typedef struct Gui {
 
     /* Board */
     struct Board *board;
+    struct Board *machine_view; /* a built machine, shown on the machines screen */
 
     /* Grants */
     int grant_sel;
@@ -155,6 +156,10 @@ void ui_text_area_set(TextArea *ta, const char *text);
 void desk_frame(Gui *g);
 void board_frame(Gui *g);
 void board_free(Gui *g);
+/* Shows built machine `machine` (its frozen design, chip `chip` at the top)
+ * in a rectangle, still: zoom with the wheel, pan with the right button. */
+void board_machine_view(Gui *g, const char *machine, const char *chip, float x, float y,
+                        float w, float h);
 void grants_frame(Gui *g);
 void machines_frame(Gui *g);
 /* Career events, as they arrive (for floaters, sounds, the log). */

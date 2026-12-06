@@ -1,12 +1,15 @@
 /* The drawing board (design.md §2.5, §13.2): the board chip at real scale,
- * running live. Parts are placed, moved and wired through the edit.*
- * commands; switches and buttons are worked through devices.*; wire colours
- * show the simulated values; relays click. */
+ * running live, on a grid of squares. Every pin sits in the middle of a
+ * square and parts cover whole squares. Wires are drawn by hand, square by
+ * square (edit.wire.draw), and rubbed out the same way (edit.wire.erase);
+ * nothing is routed for the player. Switches and buttons are worked through
+ * devices.*; wire colours show the simulated values; relays click. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "chipfile.h"
 #include "elaborate.h"
 #include "gui_internal.h"
 
@@ -15,6 +18,7 @@
 #define INFO_H 64.0f
 #define MAX_PINS 64
 #define MAX_RELAYS 512
+#define MAX_PATH 4096
 
 typedef enum { TOOL_SELECT, TOOL_WIRE, TOOL_DELETE, TOOL_PART } Tool;
 
@@ -28,7 +32,13 @@ typedef struct Board {
     char selected[CLACK_NAME_MAX];
     bool dragging;
     float drag_gx, drag_gy; /* grab point inside the part, grid steps */
-    char wire_from[CLACK_NAME_MAX * 2];
+    /* A wire being drawn: the squares it passes, in order. */
+    bool drawing;
+    long path_x[MAX_PATH], path_y[MAX_PATH];
+    int n_path;
+    /* Rubbing out: the last square done. */
+    bool erasing;
+    long erase_x, erase_y;
     bool want_power;
     uint32_t relays[MAX_RELAYS]; /* the bench's relays... */
     bool pulled[MAX_RELAYS];     /* ...and whether each was pulled in */
@@ -36,6 +46,16 @@ typedef struct Board {
     uint64_t bench_rev;
     bool panning;
     float pan_mx, pan_my;
+    /* What is drawn where: the view's rectangle on screen, the design its
+     * chips come from, and whether it shows a still copy (a built machine)
+     * rather than the live board. */
+    float vx, vy, vw, vh;
+    const ClackDesign *design;
+    bool still;
+    /* A built machine's frozen design, parsed for showing. */
+    ClackDesign *frozen;
+    char *frozen_text;
+    char frozen_machine[CLACK_NAME_MAX];
     /* Renaming the selected part: what is being typed, and for which part. */
     bool renaming;
     char rename_of[CLACK_NAME_MAX];
@@ -64,10 +84,21 @@ static Board *board(Gui *g)
     return g->board;
 }
 
+static void view_free(Board *b)
+{
+    if (!b)
+        return;
+    clack_design_free(b->frozen);
+    free(b->frozen_text);
+    free(b);
+}
+
 void board_free(Gui *g)
 {
-    free(g->board);
+    view_free(g->board);
+    view_free(g->machine_view);
     g->board = NULL;
+    g->machine_view = NULL;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -189,10 +220,10 @@ static float sy(const Board *b, double gy)
     return b->pan_y + (float)gy * b->zoom;
 }
 
-static int value_of(Gui *g, const char *path)
+static int value_of(Gui *g, const Board *b, const char *path)
 {
     ClackBench *bench = &g->s->bench;
-    if (!bench->sim || !bench->elab || bench->revision != g->s->design_revision)
+    if (b->still || !bench->sim || !bench->elab || bench->revision != g->s->design_revision)
         return -1;
     ClackNode n = CLACK_NONE;
     if (!clack_elab_lookup(bench->elab, path, &n, 1) || n == CLACK_NONE)
@@ -221,7 +252,7 @@ static uint32_t screen_pins(Gui *g, const Board *b, const ClackChip *c, ScreenPi
         if (!p->placed)
             continue;
         const ClackChip *def =
-            p->kind == CLACK_PART_CHIP ? clack_design_find(g->s->project->design, p->chip) : NULL;
+            p->kind == CLACK_PART_CHIP ? clack_design_find(b->design, p->chip) : NULL;
         ClackPartPin pins[MAX_PINS];
         uint32_t np = clack_part_pins(p, def, pins, MAX_PINS);
         for (uint32_t k = 0; k < np && n < max; k++) {
@@ -229,8 +260,8 @@ static uint32_t screen_pins(Gui *g, const Board *b, const ClackChip *c, ScreenPi
             sp->at = clack_part_pin_position(p, pins[k].offset, pitch);
             sp->x = sx(b, (double)sp->at.x / (double)pitch);
             sp->y = sy(b, (double)sp->at.y / (double)pitch);
-            snprintf(sp->path, sizeof sp->path, "%s.%s", p->name, pins[k].name);
-            sp->value = value_of(g, sp->path);
+            snprintf(sp->path, sizeof sp->path, "%.63s.%.63s", p->name, pins[k].name);
+            sp->value = value_of(g, b, sp->path);
         }
     }
     for (uint32_t i = 0; i < c->n_pins && n < max; i++) {
@@ -242,7 +273,7 @@ static uint32_t screen_pins(Gui *g, const Board *b, const ClackChip *c, ScreenPi
         sp->x = sx(b, (double)d->at.x / (double)pitch);
         sp->y = sy(b, (double)d->at.y / (double)pitch);
         snprintf(sp->path, sizeof sp->path, "%s", d->name);
-        sp->value = value_of(g, sp->path);
+        sp->value = value_of(g, b, sp->path);
     }
     return n;
 }
@@ -255,33 +286,19 @@ static const ScreenPin *pin_at(const ScreenPin *pins, uint32_t n, ClackPoint at)
     return NULL;
 }
 
-static const ScreenPin *pin_near(const ScreenPin *pins, uint32_t n, float x, float y, float r)
-{
-    const ScreenPin *best = NULL;
-    float bd = r * r;
-    for (uint32_t i = 0; i < n; i++) {
-        float dx = pins[i].x - x, dy = pins[i].y - y, d = dx * dx + dy * dy;
-        if (d <= bd) {
-            bd = d;
-            best = &pins[i];
-        }
-    }
-    return best;
-}
-
 /* A part's rectangle on screen. */
-static void part_rect(const Gui *g, const Board *b, const ClackChip *c, const ClackPart *p,
+static void part_rect(const Board *b, const ClackChip *c, const ClackPart *p,
                       float *x0, float *y0, float *x1, float *y1)
 {
     int64_t pitch = clack_form_pitch(c->form);
     const ClackChip *def =
-        p->kind == CLACK_PART_CHIP ? clack_design_find(g->s->project->design, p->chip) : NULL;
+        p->kind == CLACK_PART_CHIP ? clack_design_find(b->design, p->chip) : NULL;
     ClackPoint size = clack_part_size(p, def);
     ClackPoint a = clack_part_pin_position(p, (ClackPoint){0, 0}, pitch);
     ClackPoint z = clack_part_pin_position(p, size, pitch);
     double ax = (double)a.x / (double)pitch, ay = (double)a.y / (double)pitch;
     double zx = (double)z.x / (double)pitch, zy = (double)z.y / (double)pitch;
-    float pad = 0.35f;
+    float pad = 0.5f; /* parts cover whole squares */
     *x0 = sx(b, (ax < zx ? ax : zx) - pad);
     *y0 = sy(b, (ay < zy ? ay : zy) - pad);
     *x1 = sx(b, (ax < zx ? zx : ax) + pad);
@@ -289,10 +306,10 @@ static void part_rect(const Gui *g, const Board *b, const ClackChip *c, const Cl
 }
 
 /* Zooms and pans so the whole design is in view. */
-static void fit_view(const Gui *g, Board *b, const ClackChip *c)
+static void fit_view(Board *b, const ClackChip *c)
 {
-    float vx = TOOLBAR_W + 40, vy = TOP + 40;
-    float vw = (float)g->w - vx - 40, vh = (float)g->h - INFO_H - vy - 40;
+    float m = b->vw > 400 ? 40.0f : 10.0f;
+    float vx = b->vx + m, vy = b->vy + m, vw = b->vw - 2 * m, vh = b->vh - 2 * m;
     b->zoom = 1;
     b->pan_x = b->pan_y = 0;
     bool any = false;
@@ -301,7 +318,7 @@ static void fit_view(const Gui *g, Board *b, const ClackChip *c)
         if (!c->parts[i].placed)
             continue;
         float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-        part_rect(g, b, c, &c->parts[i], &x0, &y0, &x1, &y1);
+        part_rect(b, c, &c->parts[i], &x0, &y0, &x1, &y1);
         if (!any || x0 < lo_x)
             lo_x = x0;
         if (!any || y0 < lo_y)
@@ -312,6 +329,21 @@ static void fit_view(const Gui *g, Board *b, const ClackChip *c)
             hi_y = y1;
         any = true;
     }
+    double pitch = (double)clack_form_pitch(c->form);
+    for (uint32_t i = 0; i < c->n_wires; i++)
+        for (uint32_t k = 0; k < c->wires[i].n_pts; k++) {
+            float x = sx(b, (double)c->wires[i].pts[k].x / pitch);
+            float y = sy(b, (double)c->wires[i].pts[k].y / pitch);
+            if (!any || x < lo_x)
+                lo_x = x;
+            if (!any || y < lo_y)
+                lo_y = y;
+            if (!any || x > hi_x)
+                hi_x = x;
+            if (!any || y > hi_y)
+                hi_y = y;
+            any = true;
+        }
     if (!any) {
         b->zoom = 26;
         b->pan_x = vx + 20;
@@ -320,12 +352,14 @@ static void fit_view(const Gui *g, Board *b, const ClackChip *c)
     }
     float bw = hi_x - lo_x + 2, bh = hi_y - lo_y + 2; /* grid units, a margin each side */
     float z = vw / bw < vh / bh ? vw / bw : vh / bh;
-    b->zoom = z < 12.0f ? 12.0f : z > 32.0f ? 32.0f : z;
-    b->pan_x = vx - (lo_x - 1) * b->zoom;
-    b->pan_y = vy - (lo_y - 1) * b->zoom;
+    float zmin = b->still ? 4.0f : 12.0f;
+    b->zoom = z < zmin ? zmin : z > 32.0f ? 32.0f : z;
+    /* Centred in the view. */
+    b->pan_x = vx + (vw - bw * b->zoom) * 0.5f - (lo_x - 1) * b->zoom;
+    b->pan_y = vy + (vh - bh * b->zoom) * 0.5f - (lo_y - 1) * b->zoom;
 }
 
-static const ClackPart *part_under(const Gui *g, const Board *b, const ClackChip *c, float x,
+static const ClackPart *part_under(const Board *b, const ClackChip *c, float x,
                                    float y)
 {
     for (uint32_t i = c->n_parts; i-- > 0;) {
@@ -333,34 +367,11 @@ static const ClackPart *part_under(const Gui *g, const Board *b, const ClackChip
         if (!p->placed)
             continue;
         float x0, y0, x1, y1;
-        part_rect(g, b, c, p, &x0, &y0, &x1, &y1);
+        part_rect(b, c, p, &x0, &y0, &x1, &y1);
         if (x >= x0 && x <= x1 && y >= y0 && y <= y1)
             return p;
     }
     return NULL;
-}
-
-static float seg_dist(float px, float py, float ax, float ay, float bx, float by)
-{
-    float dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
-    float t = l2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0;
-    t = t < 0 ? 0 : t > 1 ? 1 : t;
-    float qx = ax + t * dx - px, qy = ay + t * dy - py;
-    return sqrtf(qx * qx + qy * qy);
-}
-
-static int wire_under(const Board *b, const ClackChip *c, float x, float y)
-{
-    double pitch = (double)clack_form_pitch(c->form);
-    for (uint32_t i = 0; i < c->n_wires; i++) {
-        const ClackWire *w = &c->wires[i];
-        for (uint32_t k = 0; k + 1 < w->n_pts; k++)
-            if (seg_dist(x, y, sx(b, (double)w->pts[k].x / pitch), sy(b, (double)w->pts[k].y / pitch),
-                         sx(b, (double)w->pts[k + 1].x / pitch),
-                         sy(b, (double)w->pts[k + 1].y / pitch)) < 6.0f)
-                return (int)i;
-    }
-    return -1;
 }
 
 /* ------------------------------------------------------------------------ */
@@ -381,10 +392,10 @@ static void draw_part(Gui *g, const Board *b, const ClackChip *c, const ClackPar
                       const ScreenPin *pins, uint32_t np)
 {
     float x0, y0, x1, y1;
-    part_rect(g, b, c, p, &x0, &y0, &x1, &y1);
+    part_rect(b, c, p, &x0, &y0, &x1, &y1);
     bool sel = strcmp(b->selected, p->name) == 0;
     ClackBench *bench = &g->s->bench;
-    bool live = bench->sim && bench->revision == g->s->design_revision;
+    bool live = !b->still && bench->sim && bench->revision == g->s->design_revision;
     Color body = {226, 222, 208, 255}, edge = {60, 60, 70, 255};
     float z = b->zoom;
     switch (p->kind) {
@@ -452,14 +463,23 @@ static void draw_part(Gui *g, const Board *b, const ClackChip *c, const ClackPar
         ui_circle(g, cx, cy, r, edge, false);
         break;
     }
-    case CLACK_PART_VDD:
-        ui_thick_line(g, x0, y0 + 2, x1, y0 + 2, 3, (Color){222, 70, 40, 255});
-        ui_text(g, x0, y0 - 12, TEXT_SMALL, (Color){222, 70, 40, 255}, "+V");
+    case CLACK_PART_VDD: {
+        Color red = {222, 70, 40, 255};
+        float cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f;
+        ui_thick_line(g, cx, cy, cx, y0 + z * 0.2f, 2, red);
+        ui_thick_line(g, x0 + z * 0.1f, y0 + z * 0.2f, x1 - z * 0.1f, y0 + z * 0.2f, 3, red);
+        if (z >= 14)
+            ui_text(g, x1 + 2, y0, TEXT_SMALL, red, "+V");
         break;
-    case CLACK_PART_GND:
-        ui_thick_line(g, x0, y1 - 2, x1, y1 - 2, 3, (Color){40, 70, 150, 255});
-        ui_line(g, x0 + 3, y1 + 2, x1 - 3, y1 + 2, (Color){40, 70, 150, 255});
+    }
+    case CLACK_PART_GND: {
+        Color blue = {40, 70, 150, 255};
+        float cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f;
+        ui_thick_line(g, cx, cy, cx, y1 - z * 0.3f, 2, blue);
+        ui_thick_line(g, x0 + z * 0.1f, y1 - z * 0.3f, x1 - z * 0.1f, y1 - z * 0.3f, 3, blue);
+        ui_line(g, x0 + z * 0.25f, y1 - z * 0.15f, x1 - z * 0.25f, y1 - z * 0.15f, blue);
         break;
+    }
     default:
         ui_fill(g, x0, y0, x1 - x0, y1 - y0, body);
         ui_frame(g, x0, y0, x1 - x0, y1 - y0, edge);
@@ -582,6 +602,8 @@ static void selected_panel(Gui *g, Board *b, const ClackChip *c, float x, float 
     }
 }
 
+static void path_reset(Board *b);
+
 static void toolbar(Gui *g, Board *b, const ClackChip *c)
 {
     float x = 8, y = TOP + 10, w = TOOLBAR_W - 16;
@@ -590,7 +612,7 @@ static void toolbar(Gui *g, Board *b, const ClackChip *c)
     for (int i = 0; i < 3; i++) {
         if (ui_toggle(g, x, y, w, 28, tools[i], b->tool == (Tool)i)) {
             b->tool = (Tool)i;
-            b->wire_from[0] = '\0';
+            path_reset(b);
         }
         y += 32;
     }
@@ -642,20 +664,6 @@ static void place_part(Gui *g, Board *b, const ClackChip *c, long gx, long gy)
     cJSON_Delete(r);
 }
 
-static void part_cmd(Gui *g, const char *cmd, const ClackChip *c, const char *part, long gx,
-                     long gy, bool with_at)
-{
-    cJSON *args = cJSON_CreateObject();
-    cJSON_AddStringToObject(args, "chip", c->name);
-    cJSON_AddStringToObject(args, "part", part);
-    if (with_at) {
-        cJSON *at = cJSON_AddArrayToObject(args, "at");
-        cJSON_AddItemToArray(at, cJSON_CreateNumber((double)gx));
-        cJSON_AddItemToArray(at, cJSON_CreateNumber((double)gy));
-    }
-    gui_do(g, cmd, args);
-}
-
 /* Works a switch or button on the live board. True if it was one. */
 static bool operate(Gui *g, const ClackPart *p)
 {
@@ -678,8 +686,95 @@ static bool operate(Gui *g, const ClackPart *p)
     return true;
 }
 
-static void canvas_input(Gui *g, Board *b, const ClackChip *c, const ScreenPin *pins, uint32_t np,
-                         bool typing)
+/* ------------------------------------------------------------------------ */
+/* Drawing and rubbing out wires, square by square                           */
+
+static void path_reset(Board *b)
+{
+    b->drawing = false;
+    b->n_path = 0;
+}
+
+/* Grows the path towards square (tx, ty) one square at a time, across or
+ * down, carrying on in the direction it was going; stepping back onto the
+ * square before takes the last step back. */
+static void path_extend(Board *b, long tx, long ty)
+{
+    for (int guard = 0; guard < 400 && b->n_path > 0; guard++) {
+        long lx = b->path_x[b->n_path - 1], ly = b->path_y[b->n_path - 1];
+        long dx = tx - lx, dy = ty - ly;
+        if (dx == 0 && dy == 0)
+            return;
+        bool across = labs(dx) > labs(dy);
+        if (b->n_path >= 2 && dx != 0 && dy != 0) {
+            bool was_across = b->path_y[b->n_path - 2] == ly;
+            across = was_across;
+        }
+        long nx = lx, ny = ly;
+        if (across)
+            nx += dx > 0 ? 1 : -1;
+        else
+            ny += dy > 0 ? 1 : -1;
+        if (b->n_path >= 2 && b->path_x[b->n_path - 2] == nx && b->path_y[b->n_path - 2] == ny) {
+            b->n_path--;
+            continue;
+        }
+        if (b->n_path == MAX_PATH)
+            return;
+        b->path_x[b->n_path] = nx;
+        b->path_y[b->n_path] = ny;
+        b->n_path++;
+    }
+}
+
+static void path_commit(Gui *g, Board *b, const ClackChip *c)
+{
+    if (b->n_path >= 2) {
+        cJSON *args = cJSON_CreateObject();
+        cJSON_AddStringToObject(args, "chip", c->name);
+        cJSON *pts = cJSON_AddArrayToObject(args, "points");
+        for (int i = 0; i < b->n_path; i++) {
+            /* Corners and ends only. */
+            if (i > 0 && i + 1 < b->n_path) {
+                bool straight = (b->path_x[i - 1] == b->path_x[i + 1]) ||
+                                (b->path_y[i - 1] == b->path_y[i + 1]);
+                if (straight)
+                    continue;
+            }
+            cJSON *xy = cJSON_CreateArray();
+            cJSON_AddItemToArray(xy, cJSON_CreateNumber((double)b->path_x[i]));
+            cJSON_AddItemToArray(xy, cJSON_CreateNumber((double)b->path_y[i]));
+            cJSON_AddItemToArray(pts, xy);
+        }
+        gui_do(g, "edit.wire.draw", args);
+    }
+    path_reset(b);
+}
+
+static void erase_at(Gui *g, const ClackChip *c, long x, long y)
+{
+    cJSON *r = gui_cmdf(g, "edit.wire.erase", "{\"chip\": \"%s\", \"at\": [%ld, %ld]}", c->name,
+                        x, y);
+    cJSON_Delete(r);
+}
+
+/* Rubs out every square from the last one done to (tx, ty). */
+static void erase_to(Gui *g, Board *b, const ClackChip *c, long tx, long ty)
+{
+    for (int guard = 0; guard < 400 && (b->erase_x != tx || b->erase_y != ty); guard++) {
+        long dx = tx - b->erase_x, dy = ty - b->erase_y;
+        if (labs(dx) >= labs(dy))
+            b->erase_x += dx > 0 ? 1 : -1;
+        else
+            b->erase_y += dy > 0 ? 1 : -1;
+        erase_at(g, c, b->erase_x, b->erase_y);
+    }
+}
+
+/* ------------------------------------------------------------------------ */
+/* Input                                                                     */
+
+static void canvas_input(Gui *g, Board *b, const ClackChip *c, bool typing)
 {
     float cx0 = TOOLBAR_W, cy0 = TOP, cx1 = (float)g->w, cy1 = (float)g->h - INFO_H;
     bool in = g->mx >= cx0 && g->mx < cx1 && g->my >= cy0 && g->my < cy1 && !g->ui_hot;
@@ -694,7 +789,10 @@ static void canvas_input(Gui *g, Board *b, const ClackChip *c, const ScreenPin *
         b->pan_y = g->my - (float)gy * nz;
         b->zoom = nz;
     }
-    if (in && g->right_pressed) {
+    if (g->right_pressed && (b->drawing || b->erasing)) {
+        path_reset(b); /* right-click drops the wire being drawn */
+        b->erasing = false;
+    } else if (in && g->right_pressed) {
         b->panning = true;
         b->pan_mx = g->mx;
         b->pan_my = g->my;
@@ -726,18 +824,24 @@ static void canvas_input(Gui *g, Board *b, const ClackChip *c, const ScreenPin *
         keys = false;
     }
     if (keys && gui_key(g, SDLK_ESCAPE)) {
-        b->wire_from[0] = '\0';
-        b->selected[0] = '\0';
-        b->tool = TOOL_SELECT;
+        if (b->drawing) {
+            path_reset(b);
+        } else {
+            b->selected[0] = '\0';
+            b->tool = TOOL_SELECT;
+        }
     }
     if (keys && (gui_key(g, SDLK_DELETE) || gui_key(g, SDLK_BACKSPACE)) && b->selected[0] &&
         clack_chip_find_part(c, b->selected)) {
-        part_cmd(g, "edit.part.delete", c, b->selected, 0, 0, false);
+        cJSON *r = gui_cmdf(g, "edit.part.delete",
+                            "{\"chip\": \"%s\", \"part\": \"%s\", \"keep_wires\": true}", c->name,
+                            b->selected);
+        cJSON_Delete(r);
         b->selected[0] = '\0';
         return;
     }
 
-    const ClackPart *under = in ? part_under(g, b, c, g->mx, g->my) : NULL;
+    const ClackPart *under = in ? part_under(b, c, g->mx, g->my) : NULL;
     switch (b->tool) {
     case TOOL_SELECT:
         if (in && g->mouse_pressed) {
@@ -762,8 +866,14 @@ static void canvas_input(Gui *g, Board *b, const ClackChip *c, const ScreenPin *
             if (p) {
                 double pitch = (double)clack_form_pitch(c->form);
                 long nx = lround(gx - b->drag_gx), ny = lround(gy - b->drag_gy);
-                if (nx != lround((double)p->at.x / pitch) || ny != lround((double)p->at.y / pitch))
-                    part_cmd(g, "edit.part.move", c, p->name, nx, ny, true);
+                if (nx != lround((double)p->at.x / pitch) || ny != lround((double)p->at.y / pitch)) {
+                    /* Wires stay where they were drawn. */
+                    cJSON *r = gui_cmdf(g, "edit.part.move",
+                                        "{\"chip\": \"%s\", \"part\": \"%s\", \"at\": [%ld, %ld], "
+                                        "\"reroute\": false}",
+                                        c->name, p->name, nx, ny);
+                    cJSON_Delete(r);
+                }
             }
         }
         break;
@@ -773,90 +883,211 @@ static void canvas_input(Gui *g, Board *b, const ClackChip *c, const ScreenPin *
         break;
     case TOOL_WIRE:
         if (in && g->mouse_pressed) {
-            const ScreenPin *sp = pin_near(pins, np, g->mx, g->my, b->zoom * 0.45f);
-            if (!sp) {
-                b->wire_from[0] = '\0';
-            } else if (!b->wire_from[0]) {
-                snprintf(b->wire_from, sizeof b->wire_from, "%s", sp->path);
-            } else if (strcmp(b->wire_from, sp->path) != 0) {
-                cJSON *args = cJSON_CreateObject();
-                cJSON_AddStringToObject(args, "chip", c->name);
-                cJSON_AddStringToObject(args, "from", b->wire_from);
-                cJSON_AddStringToObject(args, "to", sp->path);
-                gui_do(g, "edit.connect", args);
-                /* Chain: carry on wiring from this pin. */
-                snprintf(b->wire_from, sizeof b->wire_from, "%s", sp->path);
-            }
+            b->drawing = true;
+            b->n_path = 1;
+            b->path_x[0] = rgx;
+            b->path_y[0] = rgy;
         }
-        if (g->right_pressed)
-            b->wire_from[0] = '\0';
+        if (b->drawing && g->mouse_down)
+            path_extend(b, rgx, rgy);
+        if (b->drawing && g->mouse_released) {
+            path_extend(b, rgx, rgy);
+            path_commit(g, b, c);
+        }
         break;
     case TOOL_DELETE:
         if (in && g->mouse_pressed) {
             if (under) {
-                part_cmd(g, "edit.part.delete", c, under->name, 0, 0, false);
+                cJSON *r = gui_cmdf(g, "edit.part.delete",
+                                    "{\"chip\": \"%s\", \"part\": \"%s\", \"keep_wires\": true}",
+                                    c->name, under->name);
+                cJSON_Delete(r);
             } else {
-                int w = wire_under(b, c, g->mx, g->my);
-                if (w >= 0) {
-                    cJSON *r = gui_cmdf(g, "edit.wire.delete", "{\"chip\": \"%s\", \"index\": %d}",
-                                        c->name, w);
-                    cJSON_Delete(r);
-                }
+                b->erasing = true;
+                b->erase_x = rgx;
+                b->erase_y = rgy;
+                erase_at(g, c, rgx, rgy);
             }
         }
+        if (b->erasing && g->mouse_down)
+            erase_to(g, b, c, rgx, rgy);
+        if (b->erasing && !g->mouse_down)
+            b->erasing = false;
         break;
     }
 }
 
-void board_frame(Gui *g)
+/* ------------------------------------------------------------------------ */
+/* Drawing wires                                                             */
+
+/* Where wires meet, cross and end, worked out from the chip as the
+ * elaborator joins them (design.md §4.3): a wire's end joins pins on that
+ * spot and any wire running through or ending there; elsewhere wires only
+ * cross. */
+typedef struct {
+    uint32_t *group;   /* per wire: the wires it is joined to share a group */
+    int *value;        /* per group: the value of a pin it touches, or -1 */
+} WireNets;
+
+static bool on_piece(ClackPoint p, ClackPoint a, ClackPoint z)
 {
-    Board *b = board(g);
-    ClackChip *c = b ? board_chip(g) : NULL;
-    if (!c) {
-        ui_text(g, 40, 80, TEXT_NORMAL, C_TEXT, "No board.");
+    if (a.x == z.x)
+        return p.x == a.x && p.y >= (a.y < z.y ? a.y : z.y) && p.y <= (a.y < z.y ? z.y : a.y);
+    if (a.y == z.y)
+        return p.y == a.y && p.x >= (a.x < z.x ? a.x : z.x) && p.x <= (a.x < z.x ? z.x : a.x);
+    return false;
+}
+
+static bool on_wire(ClackPoint p, const ClackWire *w)
+{
+    for (uint32_t i = 0; i + 1 < w->n_pts; i++)
+        if (on_piece(p, w->pts[i], w->pts[i + 1]))
+            return true;
+    return false;
+}
+
+static uint32_t find_group(uint32_t *g, uint32_t i)
+{
+    while (g[i] != i)
+        i = g[i] = g[g[i]];
+    return i;
+}
+
+static bool wire_nets(const ClackChip *c, const ScreenPin *pins, uint32_t np, WireNets *wn)
+{
+    uint32_t n = c->n_wires;
+    wn->group = malloc(((size_t)n + 1) * sizeof *wn->group);
+    wn->value = malloc(((size_t)n + 1) * sizeof *wn->value);
+    if (!wn->group || !wn->value)
+        return false;
+    for (uint32_t i = 0; i < n; i++) {
+        wn->group[i] = i;
+        wn->value[i] = -1;
+    }
+    for (uint32_t i = 0; i < n; i++) {
+        const ClackWire *w = &c->wires[i];
+        if (w->n_pts < 2)
+            continue;
+        for (int end = 0; end < 2; end++) {
+            ClackPoint p = w->pts[end ? w->n_pts - 1 : 0];
+            for (uint32_t k = 0; k < n; k++)
+                if (k != i && on_wire(p, &c->wires[k]))
+                    wn->group[find_group(wn->group, i)] = find_group(wn->group, k);
+        }
+    }
+    for (uint32_t i = 0; i < n; i++) {
+        const ClackWire *w = &c->wires[i];
+        if (w->n_pts < 2)
+            continue;
+        uint32_t gi = find_group(wn->group, i);
+        for (int end = 0; end < 2; end++) {
+            const ScreenPin *sp = pin_at(pins, np, w->pts[end ? w->n_pts - 1 : 0]);
+            if (sp && sp->value > wn->value[gi])
+                wn->value[gi] = sp->value;
+        }
+    }
+    return true;
+}
+
+static void draw_wires(Gui *g, const Board *b, const ClackChip *c, const ScreenPin *pins,
+                       uint32_t np)
+{
+    WireNets wn = {0};
+    double pitch = (double)clack_form_pitch(c->form);
+    float ww = b->zoom * 0.16f < 2.0f ? 2.0f : b->zoom * 0.16f;
+    Color paper = {236, 232, 218, 255};
+    if (!wire_nets(c, pins, np, &wn)) {
+        free(wn.group);
+        free(wn.value);
         return;
     }
-    if (!b->centred) {
-        fit_view(g, b, c);
-        b->centred = true;
-    }
-    open_bench(g, b, c);
-    run_bench(g, b);
-
-    /* The drawing board: paper with a grid. */
-    float cx0 = TOOLBAR_W, cy1 = (float)g->h - INFO_H;
-    ui_fill(g, cx0, TOP, (float)g->w - cx0, cy1 - TOP, (Color){236, 232, 218, 255});
-    if (b->zoom >= 8) {
-        long gx0 = (long)floorf((cx0 - b->pan_x) / b->zoom), gx1 = (long)ceilf(((float)g->w - b->pan_x) / b->zoom);
-        long gy0 = (long)floorf((TOP - b->pan_y) / b->zoom), gy1 = (long)ceilf((cy1 - b->pan_y) / b->zoom);
-        for (long gx = gx0; gx <= gx1; gx++)
-            ui_line(g, sx(b, (double)gx), TOP, sx(b, (double)gx), cy1,
-                    gx % 5 ? (Color){226, 222, 206, 255} : (Color){212, 206, 188, 255});
-        for (long gy = gy0; gy <= gy1; gy++)
-            ui_line(g, cx0, sy(b, (double)gy), (float)g->w, sy(b, (double)gy),
-                    gy % 5 ? (Color){226, 222, 206, 255} : (Color){212, 206, 188, 255});
-    }
-
-    static ScreenPin pins[4096];
-    uint32_t np = screen_pins(g, b, c, pins, 4096);
-    double pitch = (double)clack_form_pitch(c->form);
-
-    /* Wires, coloured by what they carry. */
+#define WX(p) sx(b, (double)(p).x / pitch)
+#define WY(p) sy(b, (double)(p).y / pitch)
     for (uint32_t i = 0; i < c->n_wires; i++) {
         const ClackWire *w = &c->wires[i];
-        int v = -1;
-        for (uint32_t k = 0; k < w->n_pts && v < 0; k += w->n_pts - 1 ? w->n_pts - 1 : 1) {
-            const ScreenPin *sp = pin_at(pins, np, w->pts[k]);
-            if (sp)
-                v = sp->value;
-        }
-        Color col = value_color(v);
+        Color col = value_color(wn.value[find_group(wn.group, i)]);
         for (uint32_t k = 0; k + 1 < w->n_pts; k++)
-            ui_thick_line(g, sx(b, (double)w->pts[k].x / pitch), sy(b, (double)w->pts[k].y / pitch),
-                          sx(b, (double)w->pts[k + 1].x / pitch),
-                          sy(b, (double)w->pts[k + 1].y / pitch), b->zoom >= 20 ? 3.0f : 2.0f, col);
+            ui_thick_line(g, WX(w->pts[k]), WY(w->pts[k]), WX(w->pts[k + 1]), WY(w->pts[k + 1]),
+                          ww, col);
+        /* Round the corners off. */
+        for (uint32_t k = 1; k + 1 < w->n_pts; k++)
+            ui_fill(g, WX(w->pts[k]) - ww * 0.5f, WY(w->pts[k]) - ww * 0.5f, ww, ww, col);
     }
-    /* Abstract nets: thin lines from the first pin to the others. */
+    /* Crossings: the wire running down goes under, with a gap either side. */
+    for (uint32_t i = 0; i < c->n_wires; i++) {
+        const ClackWire *wa = &c->wires[i];
+        for (uint32_t ka = 0; ka + 1 < wa->n_pts; ka++) {
+            ClackPoint a0 = wa->pts[ka], a1 = wa->pts[ka + 1];
+            if (a0.x != a1.x || a0.y == a1.y)
+                continue; /* only pieces running down */
+            for (uint32_t j = 0; j < c->n_wires; j++) {
+                const ClackWire *wb = &c->wires[j];
+                for (uint32_t kb = 0; kb + 1 < wb->n_pts; kb++) {
+                    ClackPoint b0 = wb->pts[kb], b1 = wb->pts[kb + 1];
+                    if (b0.y != b1.y || b0.x == b1.x)
+                        continue;
+                    ClackPoint x = {a0.x, b0.y};
+                    bool inside_a = x.y > (a0.y < a1.y ? a0.y : a1.y) && x.y < (a0.y < a1.y ? a1.y : a0.y);
+                    bool inside_b = x.x > (b0.x < b1.x ? b0.x : b1.x) && x.x < (b0.x < b1.x ? b1.x : b0.x);
+                    if (!inside_a || !inside_b)
+                        continue;
+                    float px = WX(x), py = WY(x), gap = b->zoom * 0.32f;
+                    Color col = value_color(wn.value[find_group(wn.group, j)]);
+                    ui_fill(g, px - ww, py - gap, ww * 2, gap * 2, paper);
+                    ui_thick_line(g, px - gap * 1.2f, py, px + gap * 1.2f, py, ww, col);
+                    /* The bridge's kerbs. */
+                    Color kerb = {120, 116, 104, 255};
+                    ui_line(g, px - ww, py - gap, px + ww, py - gap, kerb);
+                    ui_line(g, px - ww, py + gap, px + ww, py + gap, kerb);
+                }
+            }
+        }
+    }
+    /* Junctions get a dot; loose ends a ring. */
+    for (uint32_t i = 0; i < c->n_wires; i++) {
+        const ClackWire *w = &c->wires[i];
+        if (w->n_pts < 2)
+            continue;
+        for (int end = 0; end < 2; end++) {
+            ClackPoint p = w->pts[end ? w->n_pts - 1 : 0];
+            int arms = 0;
+            for (uint32_t k = 0; k < c->n_wires; k++) {
+                const ClackWire *o = &c->wires[k];
+                for (uint32_t q = 0; q + 1 < o->n_pts; q++)
+                    if (on_piece(p, o->pts[q], o->pts[q + 1]))
+                        arms += (o->pts[q].x == p.x && o->pts[q].y == p.y) ||
+                                        (o->pts[q + 1].x == p.x && o->pts[q + 1].y == p.y)
+                                    ? 1
+                                    : 2;
+            }
+            /* A corner of another wire counts twice above, once per piece. */
+            bool pin = pin_at(pins, np, p) != NULL;
+            Color col = value_color(wn.value[find_group(wn.group, i)]);
+            if (arms + (pin ? 1 : 0) >= 3)
+                ui_circle(g, WX(p), WY(p), ww * 1.4f, col, true);
+            else if (arms == 1 && !pin)
+                ui_circle(g, WX(p), WY(p), ww * 1.1f, col, false);
+        }
+    }
+#undef WX
+#undef WY
+    free(wn.group);
+    free(wn.value);
+}
+
+/* Abstract nets (from chip files, no wires drawn yet): thin dashed lines
+ * across and down from the net's first pin to the others. */
+static void dashed(Gui *g, float x0, float y0, float x1, float y1, Color c)
+{
+    float dx = x1 - x0, dy = y1 - y0, len = sqrtf(dx * dx + dy * dy);
+    for (float t = 0; t < len; t += 10) {
+        float e = t + 6 < len ? t + 6 : len;
+        ui_line(g, x0 + dx * t / len, y0 + dy * t / len, x0 + dx * e / len, y0 + dy * e / len, c);
+    }
+}
+
+static void draw_nets(Gui *g, const ClackChip *c, const ScreenPin *pins, uint32_t np)
+{
     for (uint32_t i = 0; i < c->n_nets; i++) {
         const ClackNet *net = &c->nets[i];
         const ScreenPin *first = NULL;
@@ -872,43 +1103,134 @@ void board_frame(Gui *g)
                     sp = &pins[q];
             if (!sp)
                 continue;
-            if (!first)
+            if (!first) {
                 first = sp;
-            else
-                ui_line(g, first->x, first->y, sp->x, sp->y, value_color(sp->value));
+                continue;
+            }
+            Color col = value_color(sp->value);
+            dashed(g, first->x, first->y, sp->x, first->y, col);
+            dashed(g, sp->x, first->y, sp->x, sp->y, col);
         }
     }
+}
+
+/* ------------------------------------------------------------------------ */
+/* The board                                                                 */
+
+/* Draws chip `c` in the view's rectangle: paper ruled in squares, a pin in
+ * the middle of each, then parts, wires and pins. Fills pins[]. */
+static uint32_t draw_view(Gui *g, const Board *b, const ClackChip *c, ScreenPin *pins,
+                          uint32_t max)
+{
+    float x0 = b->vx, y0 = b->vy, x1 = b->vx + b->vw, y1 = b->vy + b->vh;
+    SDL_Rect clip = {(int)x0, (int)y0, (int)b->vw, (int)b->vh};
+    SDL_SetRenderClipRect(g->r, &clip);
+    ui_fill(g, x0, y0, b->vw, b->vh, (Color){236, 232, 218, 255});
+    if (b->zoom >= 8) {
+        long gx0 = (long)floorf((x0 - b->pan_x) / b->zoom) - 1;
+        long gx1 = (long)ceilf((x1 - b->pan_x) / b->zoom) + 1;
+        long gy0 = (long)floorf((y0 - b->pan_y) / b->zoom) - 1;
+        long gy1 = (long)ceilf((y1 - b->pan_y) / b->zoom) + 1;
+        for (long gx = gx0; gx <= gx1; gx++)
+            ui_line(g, sx(b, (double)gx + 0.5), y0, sx(b, (double)gx + 0.5), y1,
+                    (gx + 1) % 5 ? (Color){224, 219, 202, 255} : (Color){210, 204, 185, 255});
+        for (long gy = gy0; gy <= gy1; gy++)
+            ui_line(g, x0, sy(b, (double)gy + 0.5), x1, sy(b, (double)gy + 0.5),
+                    (gy + 1) % 5 ? (Color){224, 219, 202, 255} : (Color){210, 204, 185, 255});
+    }
+    uint32_t np = screen_pins(g, b, c, pins, max);
     for (uint32_t i = 0; i < c->n_parts; i++)
         if (c->parts[i].placed)
             draw_part(g, b, c, &c->parts[i], pins, np);
+    draw_wires(g, b, c, pins, np);
+    draw_nets(g, c, pins, np);
     for (uint32_t i = 0; i < np; i++)
         ui_circle(g, pins[i].x, pins[i].y, b->zoom >= 20 ? 3.5f : 2.5f, value_color(pins[i].value),
                   true);
+    SDL_SetRenderClipRect(g->r, NULL);
+    return np;
+}
+
+
+static void square(Gui *g, const Board *b, long x, long y, Color c)
+{
+    float h = b->zoom * 0.5f;
+    ui_frame(g, sx(b, (double)x) - h, sy(b, (double)y) - h, b->zoom, b->zoom, c);
+}
+
+void board_frame(Gui *g)
+{
+    Board *b = board(g);
+    ClackChip *c = b ? board_chip(g) : NULL;
+    if (!c) {
+        ui_text(g, 40, 80, TEXT_NORMAL, C_TEXT, "No board.");
+        return;
+    }
+    b->vx = TOOLBAR_W;
+    b->vy = TOP;
+    b->vw = (float)g->w - TOOLBAR_W;
+    b->vh = (float)g->h - INFO_H - TOP;
+    b->design = g->s->project->design;
+    b->still = false;
+    if (!b->centred) {
+        fit_view(b, c);
+        b->centred = true;
+    }
+    open_bench(g, b, c);
+    run_bench(g, b);
+
+    /* The drawing board fills the space beside the toolbar. */
+    float cx0 = TOOLBAR_W, cy1 = (float)g->h - INFO_H;
+    static ScreenPin pins[4096];
+    uint32_t np = draw_view(g, b, c, pins, 4096);
 
     /* Typing a name takes the keys before the board's shortcuts see them. */
     bool typing = b->renaming;
     rename_input(g, b, c);
     toolbar(g, b, c);
-    canvas_input(g, b, c, pins, np, typing);
+    canvas_input(g, b, c, typing);
 
-    /* Rubber band while wiring; a ghost while placing. */
-    if (b->tool == TOOL_WIRE && b->wire_from[0]) {
-        for (uint32_t i = 0; i < np; i++)
-            if (strcmp(pins[i].path, b->wire_from) == 0)
-                ui_thick_line(g, pins[i].x, pins[i].y, g->mx, g->my, 2, C_ACCENT);
+    /* What the mouse would do: the wire being drawn, the square under it,
+     * the part being placed or moved. */
+    bool over = g->mx > TOOLBAR_W && g->my > TOP && g->my < cy1;
+    long mgx = lround((g->mx - b->pan_x) / b->zoom), mgy = lround((g->my - b->pan_y) / b->zoom);
+    if (b->tool == TOOL_WIRE && b->drawing) {
+        float ww = b->zoom * 0.16f < 2.0f ? 2.0f : b->zoom * 0.16f;
+        for (int i = 0; i + 1 < b->n_path; i++)
+            ui_thick_line(g, sx(b, (double)b->path_x[i]), sy(b, (double)b->path_y[i]),
+                          sx(b, (double)b->path_x[i + 1]), sy(b, (double)b->path_y[i + 1]), ww,
+                          C_ACCENT);
+        for (int i = 0; i < b->n_path; i++)
+            square(g, b, b->path_x[i], b->path_y[i], (Color){200, 150, 60, 120});
     }
-    if (b->tool == TOOL_WIRE) {
-        const ScreenPin *sp = pin_near(pins, np, g->mx, g->my, b->zoom * 0.45f);
-        if (sp) {
-            ui_circle(g, sp->x, sp->y, 7, C_ACCENT, false);
-            ui_text(g, sp->x + 8, sp->y - 16, TEXT_SMALL * 1.5f, C_INK, sp->path);
+    if ((b->tool == TOOL_WIRE || b->tool == TOOL_DELETE) && over) {
+        square(g, b, mgx, mgy, b->tool == TOOL_DELETE ? C_RED : C_ACCENT);
+        int64_t pitch = clack_form_pitch(c->form);
+        const ScreenPin *sp = pin_at(pins, np, (ClackPoint){mgx * pitch, mgy * pitch});
+        if (sp)
+            ui_text(g, sp->x + b->zoom * 0.5f + 2, sp->y - b->zoom * 0.5f - 10,
+                    TEXT_SMALL * 1.5f, C_INK, sp->path);
+    }
+    if (b->tool == TOOL_PART && over) {
+        ClackPart ghost = {.kind = b->kind, .poles = b->poles, .placed = true};
+        int64_t pitch = clack_form_pitch(c->form);
+        ghost.at = (ClackPoint){mgx * pitch, mgy * pitch};
+        float x0, y0, x1, y1;
+        part_rect(b, c, &ghost, &x0, &y0, &x1, &y1);
+        ui_frame(g, x0, y0, x1 - x0, y1 - y0, C_ACCENT);
+        ui_text(g, x0, y1 + 3, TEXT_SMALL * 1.5f, C_INK, clack_part_kind_name(b->kind));
+    }
+    if (b->dragging) {
+        const ClackPart *p = clack_chip_find_part(c, b->selected);
+        if (p) {
+            double gx = (g->mx - b->pan_x) / b->zoom, gy = (g->my - b->pan_y) / b->zoom;
+            ClackPart ghost = *p;
+            int64_t pitch = clack_form_pitch(c->form);
+            ghost.at = (ClackPoint){lround(gx - b->drag_gx) * pitch, lround(gy - b->drag_gy) * pitch};
+            float x0, y0, x1, y1;
+            part_rect(b, c, &ghost, &x0, &y0, &x1, &y1);
+            ui_frame(g, x0, y0, x1 - x0, y1 - y0, C_ACCENT);
         }
-    }
-    if (b->tool == TOOL_PART && g->mx > TOOLBAR_W && g->my < cy1) {
-        long gx = lround((g->mx - b->pan_x) / b->zoom), gy = lround((g->my - b->pan_y) / b->zoom);
-        ui_frame(g, sx(b, (double)gx) - 4, sy(b, (double)gy) - 4, 8, 8, C_ACCENT);
-        ui_text(g, sx(b, (double)gx) + 6, sy(b, (double)gy) - 14, TEXT_SMALL * 1.5f, C_INK,
-                clack_part_kind_name(b->kind));
     }
 
     /* Information. */
@@ -926,8 +1248,8 @@ void board_frame(Gui *g)
              errors ? "   (has errors)" : "");
     static const char *const hints[] = {
         "Click a switch to work it. Drag parts to move them (Shift for switches). F2 renames.",
-        "Click a pin, then another, to route a wire. Right-click or Esc stops.",
-        "Click a part or a wire to delete it.",
+        "Drag to draw a wire. Turning on a wire or passing a pin joins; straight over crosses.",
+        "Click a part to delete it. Click or drag along a wire to rub it out.",
         "Click on the board to place the part. Esc to stop.",
     };
     ui_text(g, cx0 + 10, iy + 34, TEXT_SMALL * 1.5f, C_DIM, hints[b->tool]);
@@ -936,4 +1258,87 @@ void board_frame(Gui *g)
         ui_textf(g, (float)g->w - 200, iy + 8, TEXT_NORMAL, C_DIM, "t=%.3fs",
                  (double)t / 1e12);
     }
+}
+
+/* ------------------------------------------------------------------------ */
+/* A built machine                                                           */
+
+void board_machine_view(Gui *g, const char *machine, const char *chip, float x, float y,
+                        float w, float h)
+{
+    if (!g->machine_view) {
+        g->machine_view = calloc(1, sizeof *g->machine_view);
+        if (!g->machine_view)
+            return;
+    }
+    Board *b = g->machine_view;
+    const ClackTestText *snap = clack_textset_find(&g->s->project->machines, machine);
+    if (!snap) {
+        ui_text(g, x, y, TEXT_SMALL * 1.5f, C_DIM, "No design kept for this machine.");
+        return;
+    }
+    /* Parse the frozen design again only when it is another one. */
+    bool moved = b->vx != x || b->vy != y || b->vw != w || b->vh != h;
+    if (!b->frozen_text || strcmp(b->frozen_text, snap->text) != 0 ||
+        strcmp(b->frozen_machine, machine) != 0) {
+        clack_design_free(b->frozen);
+        free(b->frozen_text);
+        b->frozen = clack_design_new();
+        b->frozen_text = malloc(strlen(snap->text) + 1);
+        if (b->frozen_text)
+            memcpy(b->frozen_text, snap->text, strlen(snap->text) + 1);
+        snprintf(b->frozen_machine, sizeof b->frozen_machine, "%s", machine);
+        ClackChip **chips = NULL;
+        uint32_t n = 0;
+        ClackParseError pe;
+        if (b->frozen && clack_chipfile_parse(snap->text, &chips, &n, &pe)) {
+            for (uint32_t i = 0; i < n; i++)
+                clack_design_put(b->frozen, chips[i]);
+            free(chips);
+        }
+        b->centred = false;
+    }
+    const ClackChip *c = b->frozen ? clack_design_find(b->frozen, chip) : NULL;
+    if (!c) {
+        ui_text(g, x, y, TEXT_SMALL * 1.5f, C_DIM, "This machine's design can't be read.");
+        return;
+    }
+    b->vx = x;
+    b->vy = y;
+    b->vw = w;
+    b->vh = h;
+    b->design = b->frozen;
+    b->still = true;
+    if (!b->centred || moved) {
+        fit_view(b, c);
+        b->centred = true;
+    }
+    /* Zoom around the mouse and pan with the right button, as on the board. */
+    bool in = g->mx >= x && g->mx < x + w && g->my >= y && g->my < y + h && !g->ui_hot;
+    if (in && g->wheel != 0) {
+        double gx = (g->mx - b->pan_x) / b->zoom, gy = (g->my - b->pan_y) / b->zoom;
+        float nz = b->zoom * (g->wheel > 0 ? 1.15f : 1.0f / 1.15f);
+        nz = nz < 4.0f ? 4.0f : nz > 80.0f ? 80.0f : nz;
+        b->pan_x = g->mx - (float)gx * nz;
+        b->pan_y = g->my - (float)gy * nz;
+        b->zoom = nz;
+    }
+    if (in && g->right_pressed) {
+        b->panning = true;
+        b->pan_mx = g->mx;
+        b->pan_my = g->my;
+    }
+    if (b->panning) {
+        if (!g->right_down) {
+            b->panning = false;
+        } else {
+            b->pan_x += g->mx - b->pan_mx;
+            b->pan_y += g->my - b->pan_my;
+            b->pan_mx = g->mx;
+            b->pan_my = g->my;
+        }
+    }
+    static ScreenPin pins[4096];
+    draw_view(g, b, c, pins, 4096);
+    ui_frame(g, x, y, w, h, (Color){90, 90, 100, 255});
 }

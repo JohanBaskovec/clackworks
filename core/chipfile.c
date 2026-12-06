@@ -353,6 +353,11 @@ static bool parse_wire(Parser *ps, char **tok, uint32_t n)
         }
         if (np > 0 && pts[np].x == pts[np - 1].x && pts[np].y == pts[np - 1].y)
             continue; /* repeated point: harmless, dropped */
+        if (np > 0 && pts[np].x != pts[np - 1].x && pts[np].y != pts[np - 1].y) {
+            free(pts);
+            return fail(ps, "wires run across or down the grid, never diagonally: '%s' after '%s'",
+                        tok[i], tok[i - 1]);
+        }
         np++;
     }
     if (np < 2) {

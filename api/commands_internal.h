@@ -41,6 +41,8 @@ CMD(clack_cmd_edit_part_move);
 CMD(clack_cmd_edit_part_place);
 CMD(clack_cmd_edit_wire_delete);
 CMD(clack_cmd_edit_part_rename);
+CMD(clack_cmd_edit_wire_draw);
+CMD(clack_cmd_edit_wire_erase);
 CMD(clack_cmd_inspect_parts);
 CMD(clack_cmd_test_delete);
 CMD(clack_cmd_test_list);

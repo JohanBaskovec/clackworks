@@ -72,10 +72,12 @@ static const char *const args_id[] = {"id", NULL};
 static const char *const args_role[] = {"role", NULL};
 static const char *const args_chip_name[] = {"chip", "name", NULL};
 static const char *const args_part_place[] = {"chip", "kind", "name", "at", "poles", "rot", NULL};
-static const char *const args_chip_part_at[] = {"chip", "part", "at", NULL};
-static const char *const args_chip_part[] = {"chip", "part", NULL};
 static const char *const args_chip_index[] = {"chip", "index", NULL};
 static const char *const args_part_rename[] = {"chip", "part", "name", NULL};
+static const char *const args_part_move[] = {"chip", "part", "at", "reroute", NULL};
+static const char *const args_part_delete[] = {"chip", "part", "keep_wires", NULL};
+static const char *const args_wire_draw[] = {"chip", "points", "width", NULL};
+static const char *const args_chip_at[] = {"chip", "at", NULL};
 static const char *const args_machine_sheet_job[] = {"machine", "sheet", "job", NULL};
 static const char *const args_path_time[] = {"path", "time", NULL};
 static const char *const args_path_on[] = {"path", "on", NULL};
@@ -151,10 +153,12 @@ static const ClackCommand commands[] = {
      clack_cmd_devices_view},
     {"edit.connect", "Auto-route a wire between two pins of a chip (\"part.pin\" or a chip pin).",
      args_chip_from_to, clack_cmd_edit_connect},
-    {"edit.part.delete", "Delete a part, with the wires and net connections to its pins.",
-     args_chip_part, clack_cmd_edit_part_delete},
-    {"edit.part.move", "Move a part to 'at' ([x, y], grid steps); wires on its pins follow.",
-     args_chip_part_at, clack_cmd_edit_part_move},
+    {"edit.part.delete", "Delete a part, with the wires ending on its pins (unless "
+     "'keep_wires') and its net connections.",
+     args_part_delete, clack_cmd_edit_part_delete},
+    {"edit.part.move", "Move a part to 'at' ([x, y], grid steps); wires on its pins are routed "
+     "again, or stay where they are with 'reroute': false.",
+     args_part_move, clack_cmd_edit_part_move},
     {"edit.part.place", "Place a part of 'kind' at [x, y] (grid steps); named automatically "
      "unless 'name' is given.",
      args_part_place, clack_cmd_edit_part_place},
@@ -162,6 +166,13 @@ static const ClackCommand commands[] = {
      clack_cmd_edit_part_rename},
     {"edit.wire.delete", "Delete wire number 'index' of a chip.", args_chip_index,
      clack_cmd_edit_wire_delete},
+    {"edit.wire.draw", "Draw a wire through 'points' ([[x, y], ...], grid steps, across or down "
+     "the grid) as on the board: it joins where it turns on a wire or passes a pin, and crosses "
+     "wires it goes straight over.",
+     args_wire_draw, clack_cmd_edit_wire_draw},
+    {"edit.wire.erase", "Rub out the wire on grid point 'at' ([x, y]): wires through it are cut "
+     "there.",
+     args_chip_at, clack_cmd_edit_wire_erase},
     {"inspect.diagnostics", "Design problems of a chip, and runtime problems if it is on the bench.",
      args_chip, clack_cmd_inspect_diagnostics},
     {"inspect.nets", "The instance paths of a chip's nodes, relays and lamps.",

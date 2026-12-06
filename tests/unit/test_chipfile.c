@@ -173,7 +173,7 @@ static void test_parse_options_and_units(void)
                               "  part RESISTOR r1 r 4.7k\n"
                               "  part PULLUP pu\n"
                               "  part chip:NAND2 u1 at 10,0 rot 2 mirror tier 1\n"
-                              "  wire width 8 : 0,0 1.27mm,3\n"
+                              "  wire width 8 : 0,0 1.27mm,0\n"
                               "  net d = D, s.BUS\n"
                               "end\n";
     ClackParseError err;
@@ -194,7 +194,7 @@ static void test_parse_options_and_units(void)
     CHECK(text && strstr(text, "  part RESISTOR r1 r 4.7k\n"));
     CHECK(text && strstr(text, "  part PULLUP pu r medium\n"));
     CHECK(text && strstr(text, "  part chip:NAND2 u1 at 10,0 rot 2 mirror tier 1\n"));
-    CHECK(text && strstr(text, "  wire width 8 : 0,0 1.27mm,3\n"));
+    CHECK(text && strstr(text, "  wire width 8 : 0,0 1.27mm,0\n"));
     free(text);
     clack_chip_free(c);
 }
@@ -230,6 +230,7 @@ static void test_parse_errors(void)
     check_error("chip A\n  part NMOS n at 1\nend\n", 2, "expected a position");
     check_error("chip A\n  part NMOS n at 1,2\n  form panel\nend\n", 3, "must come before");
     check_error("chip A\n  wire 1,1\nend\n", 2, "at least two points");
+    check_error("chip A\n  wire 0,0 2,0 3,1\nend\n", 2, "never diagonally: '3,1' after '2,0'");
     check_error("chip A\n  net n = a.b, a.b\nend\n", 2, "twice");
     check_error("chip A\n  net n = a.b c\nend\n", 2, "expected part.pin");
     check_error("chip A\n  part SPLIT s width 8 split 4,3\nend\n", 2, "add up to 7");

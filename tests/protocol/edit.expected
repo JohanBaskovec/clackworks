@@ -21,3 +21,18 @@
 {"id":21,"ok":false,"error":{"code":"already_exists","message":"chip U already has a part A","where":"args.name"}}
 {"id":22,"ok":false,"error":{"code":"invalid_args","message":"'name' must be a name: a letter or _, then letters, digits or _, at most 63 characters","where":"args.name"}}
 {"id":23,"ok":true,"result":{"name":"U","text":"# clackworks chip v1\nchip U\n  form panel\n  part SWITCH A at 0,0 poles 1\n  part LAMP L0 at 8,0\n  net y = A.NO1, L0.A\nend\n"}}
+{"id":24,"ok":true,"result":{"chips":[{"name":"W","created":true,"errors":0,"warnings":0,"diagnostics":[]}]}}
+{"id":25,"ok":true,"result":{"wires":[[[2,0],[6,0],[6,4]]]}}
+{"id":26,"ok":true,"result":{"wires":[[[4,-2],[4,3]]]}}
+{"id":27,"ok":true,"result":{"wires":[[[3,2],[9,2],[9,1],[10,1]],[[10,1],[12,1]],[[12,1],[12,3]]]}}
+{"id":28,"ok":true,"result":{"wires":[[[0,1],[-2,1],[-2,0],[2,0]],[[6,0],[7,0]]]}}
+{"id":29,"ok":false,"error":{"code":"invalid_args","message":"points[1] is diagonal from the one before: wires run across or down the grid","where":"args.points"}}
+{"id":30,"ok":false,"error":{"code":"invalid_args","message":"'points' is a list of at least two [x, y] grid positions","where":"args.points"}}
+{"id":31,"ok":true,"result":{"wires":[]}}
+{"id":32,"ok":true,"result":{"name":"W","text":"# clackworks chip v1\nchip W\n  form panel\n  part LAMP L at 10,1\n  part SWITCH S at 0,0 poles 1\n  wire 0,1 -2,1 -2,0 2,0\n  wire 2,0 6,0 6,4\n  wire 3,2 9,2 9,1 10,1\n  wire 4,-2 4,3\n  wire 6,0 7,0\n  wire 10,1 12,1\n  wire 12,1 12,3\nend\n"}}
+{"id":33,"ok":true,"result":{"wires_cut":2}}
+{"id":34,"ok":true,"result":{"wires_cut":0}}
+{"id":35,"ok":true,"result":{"part":"L","at":[10,5]}}
+{"id":36,"ok":true,"result":{"part":"S","wires_removed":0}}
+{"id":37,"ok":true,"result":{"name":"W","text":"# clackworks chip v1\nchip W\n  form panel\n  part LAMP L at 10,5\n  wire 0,1 -2,1 -2,0 2,0\n  wire 2,0 3,0\n  wire 3,2 9,2 9,1 10,1\n  wire 4,-2 4,-1\n  wire 4,1 4,3\n  wire 5,0 6,0 6,4\n  wire 6,0 7,0\n  wire 10,1 12,1\n  wire 12,1 12,3\nend\n"}}
+{"id":38,"ok":true,"result":{"chip":"W","errors":0,"warnings":11,"diagnostics":[{"severity":"warning","code":"dangling_wire","message":"a wire end at 3,2 connects to nothing","where":"top","chip":"W"},{"severity":"warning","code":"dangling_wire","message":"a wire end at 12,3 connects to nothing","where":"top","chip":"W"},{"severity":"warning","code":"dangling_wire","message":"a wire end at 0,1 connects to nothing","where":"top","chip":"W"},{"severity":"warning","code":"dangling_wire","message":"a wire end at 7,0 connects to nothing","where":"top","chip":"W"},{"severity":"warning","code":"dangling_wire","message":"a wire end at 4,-2 connects to nothing","where":"top","chip":"W"},{"severity":"warning","code":"dangling_wire","message":"a wire end at 4,-1 connects to nothing","where":"top","chip":"W"},{"severity":"warning","code":"dangling_wire","message":"a wire end at 4,1 connects to nothing","where":"top","chip":"W"},{"severity":"warning","code":"dangling_wire","message":"a wire end at 4,3 connects to nothing","where":"top","chip":"W"},{"severity":"warning","code":"dangling_wire","message":"a wire end at 3,0 connects to nothing","where":"top","chip":"W"},{"severity":"warning","code":"dangling_wire","message":"a wire end at 5,0 connects to nothing","where":"top","chip":"W"},{"severity":"warning","code":"dangling_wire","message":"a wire end at 6,4 connects to nothing","where":"top","chip":"W"}]}}

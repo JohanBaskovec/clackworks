@@ -21,3 +21,18 @@
 {"id":21,"cmd":"edit.part.rename","args":{"chip":"U","part":"L0","name":"A"}}
 {"id":22,"cmd":"edit.part.rename","args":{"chip":"U","part":"L0","name":"9lives"}}
 {"id":23,"cmd":"chip.read","args":{"name":"U"}}
+{"id":24,"cmd":"chip.write","args":{"text":"chip W\n  form panel\n  part SWITCH S at 0,0\n  part LAMP L at 10,1\nend\n"}}
+{"id":25,"cmd":"edit.wire.draw","args":{"chip":"W","points":[[2,0],[6,0],[6,4]]}}
+{"id":26,"cmd":"edit.wire.draw","args":{"chip":"W","points":[[4,-2],[4,3]]}}
+{"id":27,"cmd":"edit.wire.draw","args":{"chip":"W","points":[[3,2],[6,2],[9,2],[9,1],[12,1],[12,3]]}}
+{"id":28,"cmd":"edit.wire.draw","args":{"chip":"W","points":[[0,1],[-2,1],[-2,0],[6,0],[7,0]]}}
+{"id":29,"cmd":"edit.wire.draw","args":{"chip":"W","points":[[0,0],[1,1]]}}
+{"id":30,"cmd":"edit.wire.draw","args":{"chip":"W","points":[[2,0]]}}
+{"id":31,"cmd":"edit.wire.draw","args":{"chip":"W","points":[[3,0],[6,0]]}}
+{"id":32,"cmd":"chip.read","args":{"name":"W"}}
+{"id":33,"cmd":"edit.wire.erase","args":{"chip":"W","at":[4,0]}}
+{"id":34,"cmd":"edit.wire.erase","args":{"chip":"W","at":[30,30]}}
+{"id":35,"cmd":"edit.part.move","args":{"chip":"W","part":"L","at":[10,5],"reroute":false}}
+{"id":36,"cmd":"edit.part.delete","args":{"chip":"W","part":"S","keep_wires":true}}
+{"id":37,"cmd":"chip.read","args":{"name":"W"}}
+{"id":38,"cmd":"inspect.diagnostics","args":{"chip":"W"}}
