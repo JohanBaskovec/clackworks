@@ -452,9 +452,18 @@ static void draw_part(Gui *g, const Board *b, const ClackChip *c, const ClackPar
     default:
         ui_fill(g, x0, y0, x1 - x0, y1 - y0, body);
         ui_frame(g, x0, y0, x1 - x0, y1 - y0, edge);
-        ui_text(g, x0 + 2, y0 + 2, TEXT_SMALL, edge,
-                p->kind == CLACK_PART_CHIP ? p->chip : clack_part_kind_name(p->kind));
+    {
+        const char *label = p->kind == CLACK_PART_CHIP ? p->chip : clack_part_kind_name(p->kind);
+        /* Small parts get a short label when the full one doesn't fit. */
+        if (ui_text_width(label, TEXT_SMALL) > x1 - x0 - 4)
+            label = p->kind == CLACK_PART_PULLDOWN ? "pd"
+                    : p->kind == CLACK_PART_PULLUP ? "pu"
+                    : p->kind == CLACK_PART_RESISTOR ? "R"
+                                                     : "";
+        if (ui_text_width(label, TEXT_SMALL) <= x1 - x0 + 8)
+            ui_text(g, x0 + 2, y0 + 2, TEXT_SMALL, edge, label);
         break;
+    }
     }
     if (z >= 14)
         ui_text(g, x0, y1 + 3, TEXT_SMALL, (Color){50, 50, 60, 255}, p->name);

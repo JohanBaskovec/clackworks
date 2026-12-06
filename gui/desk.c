@@ -278,8 +278,8 @@ static void desk_area(Gui *g, const ClackCareer *c, float w)
     if (g->page_up)
         page_in_front(g, c, 250, TOP + 30);
     else if (c->n_stack && c->answered == 0)
-        ui_text(g, sx, sy + ph + 24, TEXT_NORMAL, C_PAPER,
-                "^ Customers have sent you sums. Click the stack.");
+        ui_text_wrapped(g, sx, sy + ph + 24, w - sx - 200, TEXT_NORMAL, C_PAPER,
+                        "^ Customers have sent you sums. Click the stack to work on one.");
 }
 
 /* ------------------------------------------------------------------------ */
