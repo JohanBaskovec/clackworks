@@ -98,6 +98,8 @@ add_library(clack_core STATIC
     core/project.c
     core/data.c
     core/career.c
+    core/career_machine.c
+    core/sheet.c
     ${CMAKE_BINARY_DIR}/generated/clack_data.c
     core/netlist.c
     core/eventq.c

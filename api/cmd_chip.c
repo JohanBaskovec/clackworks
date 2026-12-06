@@ -459,8 +459,8 @@ CMD(clack_cmd_test_list)
     cJSON *list = cJSON_AddArrayToObject(result, "tests");
     if (!list)
         return clack_oom(err);
-    for (uint32_t i = 0; i < s->project->n_tests; i++) {
-        const ClackTestText *t = &s->project->tests[i];
+    for (uint32_t i = 0; i < s->project->tests.n; i++) {
+        const ClackTestText *t = &s->project->tests.items[i];
         ClackTestBench *tb;
         ClackParseError pe;
         cJSON *o = cJSON_CreateObject();

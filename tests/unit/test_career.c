@@ -1,4 +1,5 @@
 /* Career mode (design.md §2.5): orders, money, staff, the shop, grants. */
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -7,8 +8,11 @@
 #include "career.h"
 #include "chipfile.h"
 #include "commands.h"
+#include "elaborate.h"
 #include "fsutil.h"
 #include "session.h"
+#include "strbuf.h"
+#include "sheet.h"
 #include "suites.h"
 #include "testlib.h"
 
@@ -346,6 +350,346 @@ static void test_grants(void)
 }
 
 /* ------------------------------------------------------------------------ */
+/* Coding sheets and machines                                                */
+
+static const char *add4_sheet = "# runs the 4-bit adder\n"
+                                "sheet ADD4\n"
+                                "  input  a   : switches S0..S3, binary, lsb first\n"
+                                "  input  b   : switches S4..S7, binary, lsb first\n"
+                                "  output sum : lamps L0..L4, binary, lsb first\n"
+                                "end\n";
+
+static void check_sheet_error(const char *text, uint32_t line, const char *fragment)
+{
+    ClackSheet sh;
+    ClackParseError err;
+    CHECK(!clack_sheet_parse(text, &sh, &err));
+    CHECK_INT_EQ(err.line, line);
+    if (!strstr(err.message, fragment))
+        CHECK_STR_EQ(err.message, fragment);
+}
+
+static void test_sheets(void)
+{
+    ClackSheet sh;
+    ClackParseError err;
+    CHECK(clack_sheet_parse(add4_sheet, &sh, &err));
+    CHECK_STR_EQ(sh.name, "ADD4");
+    CHECK_INT_EQ(sh.n_inputs, 2);
+    CHECK_STR_EQ(sh.inputs[1].devices[0], "S4");
+    CHECK_STR_EQ(sh.inputs[1].devices[3], "S7");
+    CHECK_INT_EQ(sh.output.n_devices, 5);
+    CHECK_INT_EQ(sh.n_steps, 0);
+
+    CHECK(clack_sheet_parse("sheet X\n input n : switches D3..D0, msb first\n"
+                            " start : press GO for 50ms, wait 1s, press GO\n"
+                            " output y : lamps Y1 Y0 Q, msb first\nend\n",
+                            &sh, &err));
+    CHECK_STR_EQ(sh.inputs[0].devices[0], "D3");
+    CHECK(sh.inputs[0].msb_first);
+    CHECK_INT_EQ(sh.n_steps, 3);
+    CHECK_INT_EQ(sh.steps[0].kind, CLACK_STEP_PRESS);
+    CHECK_INT_EQ(sh.steps[0].ps, UINT64_C(50) * 1000000000);
+    CHECK_INT_EQ(sh.steps[1].ps, UINT64_C(1000) * 1000000000);
+    CHECK_INT_EQ(sh.steps[2].ps, UINT64_C(200) * 1000000000);
+    CHECK_STR_EQ(sh.output.devices[2], "Q");
+
+    check_sheet_error("", 0, "no sheet");
+    check_sheet_error("chip X\n", 1, "starts with 'sheet NAME'");
+    check_sheet_error("sheet X\n input a : switches S0\n", 0, "no 'end'");
+    check_sheet_error("sheet X\n output a : lamps L0\nend\n", 0, "no input");
+    check_sheet_error("sheet X\n input a : switches S0\nend\n", 0, "no output");
+    check_sheet_error("sheet X\n input a : lamps L0\nend\n", 2, "read from switches");
+    check_sheet_error("sheet X\n input a : switches S0..T3\nend\n", 2, "a range");
+    check_sheet_error("sheet X\n input a : switches S0, decimal\nend\n", 2, "only binary");
+    check_sheet_error("sheet X\n input a : switches S0, gray\nend\n", 2, "unknown 'gray'");
+    check_sheet_error("sheet X\n start : jump\nend\n", 2, "a step is");
+    check_sheet_error("sheet X\n start : wait forever\nend\n", 2, "not a time");
+    check_sheet_error("sheet X\n input a switches S0\nend\n", 2, "expected ':'");
+    check_sheet_error("sheet X\n frob : x\nend\n", 2, "unknown line 'frob'");
+    check_sheet_error("sheet X\n input a : switches S0..S40\nend\n", 2, "at most 32");
+    check_sheet_error("sheet X\n input a : switches S0\n output y : lamps L0\n"
+                      " output z : lamps L1\nend\n",
+                      4, "one output");
+    check_sheet_error("sheet X\n input a : switches S0\n output y : lamps L0\nend\nmore\n", 5,
+                      "nothing may follow");
+}
+
+/*
+ * A 4-bit relay adder: switches S0..S3 (a) and S4..S7 (b), lamps L0..L4
+ * (the sum). Each bit has a relay for its a switch and two for its b
+ * switch; the carry travels on two rails (one powered when the carry is 1,
+ * the other when it is 0) through their contacts.
+ */
+#define NETS 64
+typedef struct {
+    char name[16];
+    char pins[600];
+} Net;
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((format(printf, 4, 5)))
+#endif
+static void pin(Net *nets, uint32_t *n, const char *net, const char *fmt, ...)
+{
+    char p[32];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(p, sizeof p, fmt, ap);
+    va_end(ap);
+    uint32_t k = 0;
+    while (k < *n && strcmp(nets[k].name, net) != 0)
+        k++;
+    if (k == *n) {
+        snprintf(nets[k].name, sizeof nets[k].name, "%s", net);
+        nets[k].pins[0] = '\0';
+        (*n)++;
+    }
+    if (nets[k].pins[0])
+        strcat(nets[k].pins, ", ");
+    strcat(nets[k].pins, p);
+}
+
+static char *adder4(bool broken)
+{
+    static Net nets[NETS];
+    uint32_t n = 0;
+    ClackStrBuf sb;
+    clack_sb_init(&sb);
+    clack_sb_append(&sb, "chip ADDER\n  form panel\n  part VDD v\n  part GND g\n");
+    pin(nets, &n, "vdd", "v.P");
+    pin(nets, &n, "gnd", "g.P");
+    for (int i = 0; i < 8; i++) {
+        clack_sb_printf(&sb, "  part SWITCH S%d\n", i);
+        pin(nets, &n, "vdd", "S%d.COM1", i);
+    }
+    for (int i = 0; i < 5; i++) {
+        clack_sb_printf(&sb, "  part LAMP L%d\n", i);
+        pin(nets, &n, "gnd", "L%d.B", i);
+    }
+    clack_sb_append(&sb, "  part PULLDOWN pdh0\n");
+    pin(nets, &n, "h0", "pdh0.P");
+    for (int i = 0; i < 4; i++) {
+        char a[8], b[8], h[8], l[8], h1[8], l1[8], t[8];
+        snprintf(a, sizeof a, "a%d", i);
+        snprintf(b, sizeof b, "b%d", i);
+        snprintf(h, sizeof h, "h%d", i);
+        snprintf(l, sizeof l, i ? "l%d" : "vdd", i); /* no carry into bit 0 */
+        snprintf(h1, sizeof h1, "h%d", i + 1);
+        snprintf(l1, sizeof l1, "l%d", i + 1);
+        clack_sb_printf(&sb, "  part RELAY KA%d poles 3\n  part RELAY KB%d poles 3\n"
+                             "  part RELAY KC%d poles 3\n  part PULLDOWN pdh%d\n"
+                             "  part PULLDOWN pdl%d\n",
+                        i, i, i, i + 1, i + 1);
+        pin(nets, &n, a, "S%d.NO1", i);
+        pin(nets, &n, a, "KA%d.C1", i);
+        pin(nets, &n, b, "S%d.NO1", i + 4);
+        pin(nets, &n, b, "KB%d.C1", i);
+        pin(nets, &n, b, "KC%d.C1", i);
+        pin(nets, &n, "gnd", "KA%d.C2", i);
+        pin(nets, &n, "gnd", "KB%d.C2", i);
+        pin(nets, &n, "gnd", "KC%d.C2", i);
+        pin(nets, &n, h1, "pdh%d.P", i + 1);
+        pin(nets, &n, l1, "pdl%d.P", i + 1);
+        /* Carry 1 out: a and b, or one of them and carry 1 in. */
+        pin(nets, &n, h1, "KA%d.COM1", i);
+        snprintf(t, sizeof t, "u%d", i);
+        pin(nets, &n, t, "KA%d.NO1", i);
+        pin(nets, &n, t, "KB%d.COM1", i);
+        pin(nets, &n, "vdd", "KB%d.NO1", i);
+        pin(nets, &n, h, "KB%d.NC1", i);
+        snprintf(t, sizeof t, "v%d", i);
+        pin(nets, &n, t, "KA%d.NC1", i);
+        pin(nets, &n, t, "KB%d.COM2", i);
+        pin(nets, &n, h, "KB%d.NO2", i);
+        /* Carry 0 out: neither, or one of them and carry 0 in. */
+        pin(nets, &n, l1, "KA%d.COM2", i);
+        snprintf(t, sizeof t, "y%d", i);
+        pin(nets, &n, t, "KA%d.NO2", i);
+        pin(nets, &n, t, "KB%d.COM3", i);
+        pin(nets, &n, l, "KB%d.NC3", i);
+        snprintf(t, sizeof t, "z%d", i);
+        pin(nets, &n, t, "KA%d.NC2", i);
+        pin(nets, &n, t, "KC%d.COM1", i);
+        pin(nets, &n, l, "KC%d.NO1", i);
+        pin(nets, &n, "vdd", "KC%d.NC1", i);
+        /* The sum: a xor b selects the carry 0 rail, else the carry 1 rail. */
+        snprintf(t, sizeof t, "s%d", i);
+        pin(nets, &n, t, "KA%d.COM3", i);
+        pin(nets, &n, t, "L%d.A", broken && i == 2 ? 3 : i);
+        snprintf(t, sizeof t, "w%d", i);
+        pin(nets, &n, t, "KA%d.NO3", i);
+        pin(nets, &n, t, "KC%d.COM2", i);
+        pin(nets, &n, h, "KC%d.NO2", i);
+        pin(nets, &n, l, "KC%d.NC2", i);
+        snprintf(t, sizeof t, "x%d", i);
+        pin(nets, &n, t, "KA%d.NC3", i);
+        pin(nets, &n, t, "KC%d.COM3", i);
+        pin(nets, &n, l, "KC%d.NO3", i);
+        pin(nets, &n, h, "KC%d.NC3", i);
+    }
+    pin(nets, &n, "h4", "L4.A");
+    if (broken)
+        pin(nets, &n, "s3", "L2.A"); /* bits 2 and 3 swapped */
+    for (uint32_t k = 0; k < n; k++)
+        clack_sb_printf(&sb, "  net %s = %s\n", nets[k].name, nets[k].pins);
+    clack_sb_append(&sb, "end\n");
+    return clack_sb_take(&sb);
+}
+
+static ClackCareer *era1_career(const ClackCareerData *d, int64_t money)
+{
+    ClackCareer *c = clack_career_new(d, 9);
+    c->era = 1;
+    c->money = money;
+    return c;
+}
+
+static void test_build_and_commission(void)
+{
+    ClackCareerData *d = load();
+    char *text = adder4(false);
+    ClackDesign *des = design(text);
+    free(text);
+    ClackElab *e = clack_elaborate(des, "ADDER");
+    CHECK_INT_EQ(clack_elab_error_count(e), 0);
+    clack_elab_free(e);
+
+    ClackCareer *c = clack_career_new(d, 9);
+    ClackCareerError err;
+    char *snap = NULL;
+    CHECK(!clack_career_build(c, des, "ADDER", "ADD", &snap, NULL, &err));
+    CHECK_STR_EQ(err.code, "not_available"); /* era 0 */
+    c->era = 1;
+    /* 12 relays, 8 switches, 5 lamps, 9 pulldowns. */
+    int64_t cost = 12 * 300 + 8 * 100 + 5 * 50 + 9 * 20;
+    CHECK_INT_EQ(clack_career_parts_cost(d, des, "ADDER"), cost);
+    CHECK(!clack_career_build(c, des, "ADDER", "ADD", &snap, NULL, &err));
+    CHECK_STR_EQ(err.code, "not_enough_money");
+    c->money = 10000;
+    uint32_t id = 0;
+    CHECK(clack_career_build(c, des, "ADDER", "ADD", &snap, &id, &err));
+    CHECK_INT_EQ(id, 1);
+    CHECK_INT_EQ(c->money, 10000 - cost);
+    CHECK(snap && strstr(snap, "chip ADDER") != NULL);
+    char *snap2 = NULL;
+    CHECK(!clack_career_build(c, des, "ADDER", "ADD", &snap2, NULL, &err));
+    CHECK_STR_EQ(err.code, "already_exists");
+    CHECK(snap2 == NULL);
+
+    int32_t msum4 = clack_career_find_job(d, "msum4");
+    CHECK(!clack_career_job_open(c, (uint32_t)msum4));
+    ClackCommissionReport rep;
+    CHECK(!clack_career_commission(c, "ADD", snap, "sum1", "ADD4", add4_sheet, NULL, &rep, &err));
+    CHECK_STR_EQ(err.code, "not_available"); /* work for people */
+    CHECK(!clack_career_commission(c, "ADD", snap, "msum4", "BAD",
+                                   "sheet B\n input a : switches S0..S3\n"
+                                   " input b : switches S4..S7\n output s : lamps L0..L3\nend\n",
+                                   NULL, &rep, &err));
+    CHECK_STR_EQ(err.code, "bad_sheet");
+    CHECK(strstr(err.message, "too few for answers up to 30") != NULL);
+    CHECK_INT_EQ(rep.line, 4);
+    CHECK(!clack_career_commission(c, "ADD", snap, "msum4", "BAD",
+                                   "sheet B\n input a : switches S0..S3\n"
+                                   " input b : switches S4..S7\n output s : lamps L0..L3 L9\nend\n",
+                                   NULL, &rep, &err));
+    CHECK_STR_EQ(err.code, "bad_sheet");
+    CHECK(strstr(err.message, "lamp L9") != NULL);
+
+    CHECK(clack_career_commission(c, "ADD", snap, "msum4", "ADD4", add4_sheet, NULL, &rep, &err));
+    if (err.code)
+        CHECK_STR_EQ(err.message, "(no error)");
+    CHECK_INT_EQ(rep.right, rep.samples);
+    CHECK_INT_EQ(rep.samples, d->samples);
+    /* Switches flipped at 1 s each, 5 lamps at 0.5 s, 3 s for the page. */
+    CHECK(rep.ms_per_job > 5500 && rep.ms_per_job < 14000);
+    CHECK(c->machines[0].commissioned);
+    CHECK(clack_career_job_open(c, (uint32_t)msum4));
+
+    /* An operator runs it and earns. */
+    CHECK(clack_career_hire(c, "operator", &id, &err));
+    CHECK_INT_EQ(c->staff[0].machine, 1);
+    CHECK_INT_EQ(c->staff[0].state, CLACK_STAFF_TO_STACK);
+    clack_career_advance(c, 10 * 60000);
+    CHECK(c->machines[0].done > 10);
+    CHECK_INT_EQ(c->staff[0].done, c->machines[0].done);
+    /* Operators only take machine work; nobody else does. */
+    for (uint32_t i = 0; i < c->staff[0].n_pages; i++)
+        CHECK_INT_EQ(c->staff[0].pages[i].job, msum4);
+
+    /* Saved and loaded with its machine. */
+    char *saved = clack_career_write(c);
+    CHECK(strstr(saved, "machine 1 ADD ADDER") != NULL);
+    ClackDataError derr;
+    ClackCareer *r = clack_career_read(d, saved, &derr);
+    CHECK(r != NULL);
+    if (r) {
+        CHECK_INT_EQ(r->n_machines, 1);
+        CHECK(r->machines[0].commissioned);
+        CHECK_INT_EQ(r->machines[0].ms_per_job, c->machines[0].ms_per_job);
+        CHECK_INT_EQ(r->machines[0].job, msum4);
+        CHECK_INT_EQ(r->staff[0].machine, 1);
+        char *again = clack_career_write(r);
+        CHECK_STR_EQ(again, saved);
+        free(again);
+    }
+    clack_career_free(r);
+    free(saved);
+    CHECK(clack_career_read(d, "# clackworks career v1\nstaff 1 operator 0 7\n", &derr) == NULL);
+
+    /* Firing the operator leaves the machine idle until someone is hired. */
+    CHECK(clack_career_fire(c, c->staff[0].id, &err));
+    c->money = 10000;
+    CHECK(clack_career_hire(c, "operator", NULL, &err));
+    CHECK_INT_EQ(c->staff[0].machine, 1);
+    CHECK(clack_career_hire(c, "operator", NULL, &err));
+    CHECK_INT_EQ(c->staff[1].machine, 0); /* one operator per machine */
+    CHECK_INT_EQ(c->staff[1].state, CLACK_STAFF_IDLE);
+    free(snap);
+    clack_career_free(c);
+    clack_design_free(des);
+    clack_career_data_free(d);
+}
+
+static void test_commission_failures(void)
+{
+    ClackCareerData *d = load();
+    char *text = adder4(true);
+    ClackDesign *des = design(text);
+    free(text);
+    ClackCareer *c = era1_career(d, 10000);
+    ClackCareerError err;
+    char *snap = NULL;
+    CHECK(clack_career_build(c, des, "ADDER", "BROKEN", &snap, NULL, &err));
+    ClackCommissionReport rep;
+    CHECK(!clack_career_commission(c, "BROKEN", snap, "msum4", "ADD4", add4_sheet, NULL, &rep,
+                                   &err));
+    CHECK_STR_EQ(err.code, "commission_failed");
+    CHECK(rep.right < rep.samples);
+    CHECK(strstr(rep.first_failure, "the lamps showed") != NULL);
+    CHECK(!c->machines[0].commissioned);
+    CHECK(!clack_career_commission(c, "NOPE", snap, "msum4", "ADD4", add4_sheet, NULL, &rep,
+                                   &err));
+    CHECK_STR_EQ(err.code, "not_found");
+    CHECK(!clack_career_commission(c, "BROKEN", "garbage", "msum4", "ADD4", add4_sheet, NULL,
+                                   &rep, &err));
+    CHECK_STR_EQ(err.code, "design_errors");
+    /* The sheet names a button that is a switch. */
+    CHECK(!clack_career_commission(c, "BROKEN", snap, "msum4", "X",
+                                   "sheet X\n input a : switches S0..S3\n"
+                                   " input b : switches S4..S7\n start : press S0\n"
+                                   " output s : lamps L0..L4\nend\n",
+                                   NULL, &rep, &err));
+    CHECK_STR_EQ(err.code, "bad_sheet");
+    CHECK(strstr(err.message, "push button S0") != NULL);
+    CHECK_INT_EQ(rep.line, 4);
+    free(snap);
+    clack_career_free(c);
+    clack_design_free(des);
+    clack_career_data_free(d);
+}
+
+/* ------------------------------------------------------------------------ */
 /* The career.* commands                                                     */
 
 #define DIR_C "clack_unit_career"
@@ -462,6 +806,116 @@ static void test_career_commands(void)
     clean_dir();
 }
 
+#define DIR_M "clack_unit_machines"
+
+static void clean_machines_dir(void)
+{
+    const char *files[] = {"project.clack", "career.clack", "chips/ADDER.chip",
+                           "sheets/ADD4.sheet", "machines/ADD.machine"};
+    for (size_t i = 0; i < sizeof files / sizeof files[0]; i++) {
+        char path[256];
+        snprintf(path, sizeof path, "%s/%s", DIR_M, files[i]);
+        clack_fs_remove(path);
+    }
+}
+
+static char *json_args(const char *k1, const char *v1, const char *k2, const char *v2)
+{
+    cJSON *a = cJSON_CreateObject();
+    cJSON_AddStringToObject(a, k1, v1);
+    if (k2)
+        cJSON_AddStringToObject(a, k2, v2);
+    char *json = cJSON_PrintUnformatted(a);
+    cJSON_Delete(a);
+    return json;
+}
+
+static void test_machine_commands(void)
+{
+    clean_machines_dir();
+    ClackSession *s = clack_session_new();
+    CHECK(run_ok(s, "project.new", "{\"path\": \"" DIR_M "\"}"));
+    CHECK_STR_EQ(run_err(s, "career.sheet.list", NULL), "no_career");
+    CHECK(run_ok(s, "career.start", NULL));
+    char *text = adder4(false);
+    char *json = json_args("text", text, NULL, NULL);
+    CHECK(run_ok(s, "chip.write", json));
+    free(json);
+    free(text);
+    CHECK(run_ok(s, "project.settings.set", "{\"top\": \"ADDER\"}"));
+
+    /* A sheet with a mistake, then the right one (waiting a moment to read). */
+    json = json_args("name", "ADD4", "text", "sheet ADD4\n  input a : lamps L0\nend\n");
+    ClackError err;
+    CHECK(run(s, "career.sheet.write", json, &err) == NULL);
+    CHECK_STR_EQ(err.code, CLACK_ERR_SYNTAX);
+    CHECK_STR_EQ(err.where, "text:2");
+    free(json);
+    char sheet[512];
+    snprintf(sheet, sizeof sheet, "%s", add4_sheet);
+    char *end = strstr(sheet, "end\n");
+    snprintf(end, sizeof sheet - (size_t)(end - sheet), "  start : wait 100ms\nend\n");
+    json = json_args("name", "ADD4", "text", sheet);
+    CHECK(run_ok(s, "career.sheet.write", json));
+    free(json);
+    CHECK_STR_EQ(run_err(s, "career.sheet.read", "{\"name\": \"NOPE\"}"), CLACK_ERR_NOT_FOUND);
+
+    CHECK_STR_EQ(run_err(s, "career.machine.build", "{\"name\": \"ADD\"}"), "not_available");
+    s->project->career->era = 1;
+    s->project->career->money = 10000;
+    cJSON *r = run(s, "career.machine.build", "{\"name\": \"ADD\"}", &err);
+    CHECK(r != NULL);
+    CHECK_STR_EQ(cJSON_GetStringValue(cJSON_GetObjectItem(r, "chip")), "ADDER");
+    CHECK(cJSON_IsFalse(cJSON_GetObjectItem(r, "commissioned")));
+    cJSON_Delete(r);
+    CHECK_STR_EQ(run_err(s, "career.machine.commission",
+                         "{\"machine\": \"ADD\", \"sheet\": \"NOPE\", \"job\": \"msum4\"}"),
+                 CLACK_ERR_NOT_FOUND);
+    r = run(s, "career.machine.commission",
+            "{\"machine\": \"ADD\", \"sheet\": \"ADD4\", \"job\": \"msum4\"}", &err);
+    CHECK(r != NULL);
+    if (!r)
+        CHECK_STR_EQ(err.message, "(no error)");
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItem(r, "commissioned")));
+    CHECK_INT_EQ(num(r, "right"), num(r, "samples"));
+    CHECK(cJSON_IsNull(cJSON_GetObjectItem(r, "operator")));
+    cJSON_Delete(r);
+    CHECK(run_ok(s, "career.staff.hire", "{\"role\": \"operator\"}"));
+    CHECK(run_ok(s, "career.advance", "{\"time\": \"300s\"}"));
+    r = run(s, "career.machine.list", NULL, &err);
+    const cJSON *m = cJSON_GetArrayItem(cJSON_GetObjectItem(r, "machines"), 0);
+    CHECK_INT_EQ(num(m, "operator"), 1);
+    CHECK(num(m, "jobs_done") > 0);
+    CHECK_STR_EQ(cJSON_GetStringValue(cJSON_GetObjectItem(m, "sheet")), "ADD4");
+    cJSON_Delete(r);
+    CHECK(run_ok(s, "project.save", NULL));
+    clack_session_free(s);
+
+    /* Back again: the machine, its design and the sheet. */
+    s = clack_session_new();
+    CHECK(run_ok(s, "project.open", "{\"path\": \"" DIR_M "\"}"));
+    r = run(s, "career.machine.list", NULL, &err);
+    m = cJSON_GetArrayItem(cJSON_GetObjectItem(r, "machines"), 0);
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItem(m, "commissioned")));
+    cJSON_Delete(r);
+    r = run(s, "career.sheet.list", NULL, &err);
+    CHECK_STR_EQ(cJSON_GetStringValue(cJSON_GetArrayItem(cJSON_GetObjectItem(r, "sheets"), 0)),
+                 "ADD4");
+    cJSON_Delete(r);
+    /* Commissioning again uses the frozen copy, even with the design gone. */
+    CHECK(run_ok(s, "chip.delete", "{\"name\": \"ADDER\"}"));
+    CHECK(run_ok(s, "career.machine.commission",
+                 "{\"machine\": \"ADD\", \"sheet\": \"ADD4\", \"job\": \"msum4\"}"));
+    clack_session_free(s);
+
+    /* A machine without its design file can't be opened. */
+    clack_fs_remove(DIR_M "/machines/ADD.machine");
+    s = clack_session_new();
+    CHECK_STR_EQ(run_err(s, "project.open", "{\"path\": \"" DIR_M "\"}"), CLACK_ERR_IO);
+    clack_session_free(s);
+    clean_machines_dir();
+}
+
 static void test_money_format(void)
 {
     char s[32];
@@ -482,6 +936,10 @@ void suite_career(void)
     RUN_TEST(test_staff);
     RUN_TEST(test_save_and_load);
     RUN_TEST(test_grants);
+    RUN_TEST(test_sheets);
+    RUN_TEST(test_build_and_commission);
+    RUN_TEST(test_commission_failures);
     RUN_TEST(test_career_commands);
+    RUN_TEST(test_machine_commands);
     RUN_TEST(test_money_format);
 }

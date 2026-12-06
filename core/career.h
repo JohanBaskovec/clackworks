@@ -12,7 +12,8 @@
  * the player or by human computers who walk to the stack, take pages, work
  * them at their desks and earn money; wages; reputation; the shop (a
  * typewriter, era 1's parts); grants for components shown working on the
- * drawing board. The game data (job types, prices, grants) comes from the
+ * drawing board; machines built from the player's designs, commissioned
+ * with a coding sheet and run by operators. The game data (job types, prices, grants) comes from the
  * text files under data/career.
  *
  * Money is in cents. Times are office-clock milliseconds.
@@ -95,6 +96,9 @@ typedef struct {
     uint64_t arrival_ms, walk_ms;
     uint32_t mistakes_milli;
     int32_t rep_right, rep_wrong;
+    /* Commissioning: sample jobs, and what an operator's hands take. */
+    uint32_t samples;
+    uint64_t op_switch_ms, op_lamp_ms, op_page_ms;
 
     ClackJobType *jobs;
     uint32_t n_jobs;
@@ -153,8 +157,23 @@ typedef struct {
     uint64_t until; /* when the current walk or page is done */
     ClackPage pages[CLACK_STAFF_MAX_PAGES];
     uint32_t n_pages;
-    uint32_t done; /* pages finished, ever */
+    uint32_t done;    /* pages finished, ever */
+    uint32_t machine; /* operators: the machine they run (its id), 0 if none */
 } ClackStaff;
+
+/* A built machine: a frozen copy of a design (kept by the project, as
+ * machines/NAME.machine), commissioned for one job type. */
+typedef struct {
+    uint32_t id;
+    char name[32];
+    char chip[64]; /* the top chip of the copy */
+    int64_t cost;  /* what its parts cost */
+    bool commissioned;
+    uint16_t job;        /* when commissioned */
+    char sheet[32];      /* the coding sheet it was commissioned with */
+    uint64_t ms_per_job; /* measured: operator and machine together */
+    uint32_t done;       /* jobs done, ever */
+} ClackMachine;
 
 typedef enum {
     CLACK_EV_PAGE_ARRIVED,
@@ -166,6 +185,9 @@ typedef enum {
     CLACK_EV_BOUGHT,    /* item index in `index`, amount */
     CLACK_EV_GRANT,     /* grant index in `index`, amount */
     CLACK_EV_ERA,       /* a new era: index */
+    CLACK_EV_BUILT,     /* machine id in `index`, amount */
+    CLACK_EV_COMMISSIONED, /* machine id in `index` */
+    CLACK_EV_ASSIGNED,  /* staff (an operator) now runs machine `index` */
 } ClackCareerEventKind;
 
 typedef struct {
@@ -196,7 +218,9 @@ typedef struct ClackCareer {
     uint32_t n_stack, cap_stack;
     ClackStaff *staff;
     uint32_t n_staff, cap_staff;
-    uint32_t next_page_id, next_staff_id;
+    ClackMachine *machines;
+    uint32_t n_machines, cap_machines;
+    uint32_t next_page_id, next_staff_id, next_machine_id;
     ClackRng rng;
     ClackCareerEvent events[CLACK_CAREER_EVENTS];
     uint64_t event_seq; /* events[seq % N] is the next slot */
@@ -230,7 +254,8 @@ bool clack_career_hire(ClackCareer *c, const char *role, uint32_t *staff_id,
                        ClackCareerError *err);
 bool clack_career_fire(ClackCareer *c, uint32_t staff_id, ClackCareerError *err);
 
-/* Is a job type available to customers now (era, pages answered, typewriter)? */
+/* Is a job type available to customers now (era, pages answered, typewriter,
+ * a commissioned machine for machine work)? */
 bool clack_career_job_open(const ClackCareer *c, uint32_t job);
 
 /*
@@ -247,6 +272,52 @@ typedef struct {
 bool clack_career_submit_grant(ClackCareer *c, const char *grant, const ClackDesign *design,
                                const char *chip, const ClackSimParams *params,
                                ClackGrantReport *report, ClackCareerError *err);
+
+/* ------------------------------------------------------------------------ */
+/* Machines                                                                  */
+
+int32_t clack_career_find_machine(const ClackCareer *c, const char *name);
+
+/* What the parts of `chip` (and every chip in it) cost; parts without a
+ * price (power, wiring) are free. */
+int64_t clack_career_parts_cost(const ClackCareerData *d, const ClackDesign *design,
+                                const char *chip);
+
+/* The chip text of `chip` and every chip it contains (each once, contained
+ * chips first): a machine's frozen design. NULL when out of memory. */
+char *clack_career_snapshot(const ClackDesign *design, const char *chip);
+
+/*
+ * Builds a machine from `chip`: checks era-legality, buys the parts and
+ * returns the frozen design in *snapshot (the caller keeps it, and frees
+ * it). `name` must be new. Refusals: "not_available" (era 0), "not_found",
+ * "already_exists", "not_era_legal", "not_enough_money".
+ */
+bool clack_career_build(ClackCareer *c, const ClackDesign *design, const char *chip,
+                        const char *name, char **snapshot, uint32_t *machine_id,
+                        ClackCareerError *err);
+
+/*
+ * Commissions machine `name` (whose frozen design is `snapshot`) for job
+ * type `job`, run as coding sheet `sheet_text` says: sample jobs go through
+ * the machine on the simulator (an operator setting switches, pressing,
+ * waiting, reading lamps) and the time per job is measured. Every sample
+ * must come out right. On success the machine takes paid work, and an idle
+ * operator starts running it. Refusals: "not_found", "not_available",
+ * "bad_sheet" (with `report.line` when the text is wrong), "design_errors",
+ * "commission_failed".
+ */
+typedef struct {
+    uint32_t samples, right;
+    uint64_t ms_per_job;
+    uint32_t line; /* of the sheet, for "bad_sheet" */
+    char first_failure[300];
+} ClackCommissionReport;
+
+bool clack_career_commission(ClackCareer *c, const char *name, const char *snapshot,
+                             const char *job, const char *sheet_name, const char *sheet_text,
+                             const ClackSimParams *params, ClackCommissionReport *report,
+                             ClackCareerError *err);
 
 /* Era-legality: the first part (by kind) of `chip`, or the chips it
  * contains, from an era after `era`; CLACK_PART_KIND_COUNT if none. */

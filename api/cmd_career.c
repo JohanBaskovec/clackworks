@@ -5,6 +5,7 @@
 
 #include "cmd_util.h"
 #include "commands_internal.h"
+#include "sheet.h"
 
 #define CLACK_ERR_NO_CAREER "no_career"
 
@@ -26,6 +27,8 @@ static bool refused(ClackError *err, const ClackCareerError *ce)
         code = CLACK_ERR_INTERNAL;
     else if (strcmp(code, "test_error") == 0)
         code = CLACK_ERR_TEST;
+    else if (strcmp(code, "invalid") == 0)
+        code = CLACK_ERR_INVALID_ARGS;
     clack_error_set(err, code, "%s", ce->message);
     return false;
 }
@@ -69,7 +72,18 @@ static const char *event_kind(ClackCareerEventKind k)
     case CLACK_EV_BOUGHT: return "bought";
     case CLACK_EV_GRANT: return "grant";
     case CLACK_EV_ERA: return "era";
+    case CLACK_EV_BUILT: return "built";
+    case CLACK_EV_COMMISSIONED: return "commissioned";
+    case CLACK_EV_ASSIGNED: return "assigned";
     }
+    return "?";
+}
+
+static const char *machine_name(const ClackCareer *c, uint32_t id)
+{
+    for (uint32_t i = 0; i < c->n_machines; i++)
+        if (c->machines[i].id == id)
+            return c->machines[i].name;
     return "?";
 }
 
@@ -86,6 +100,7 @@ static bool add_status(const ClackCareer *c, cJSON *o)
            cJSON_AddNumberToObject(o, "wrong", c->wrong) &&
            cJSON_AddBoolToObject(o, "typewriter", c->typewriter) &&
            cJSON_AddNumberToObject(o, "staff", c->n_staff) &&
+           cJSON_AddNumberToObject(o, "machines", c->n_machines) &&
            money(o, "wages_per_minute", wages) &&
            cJSON_AddNumberToObject(o, "last_event", (double)c->event_seq);
 }
@@ -117,6 +132,11 @@ static cJSON *event_json(const ClackCareer *c, const ClackCareerEvent *e)
         break;
     case CLACK_EV_ERA:
         ok = ok && cJSON_AddNumberToObject(o, "era", e->index);
+        break;
+    case CLACK_EV_BUILT:
+    case CLACK_EV_COMMISSIONED:
+    case CLACK_EV_ASSIGNED:
+        ok = ok && cJSON_AddStringToObject(o, "machine", machine_name(c, e->index));
         break;
     default:
         break;
@@ -330,7 +350,9 @@ CMD(clack_cmd_career_staff_list)
              cJSON_AddStringToObject(o, "role", c->data->roles[st->role].id) &&
              cJSON_AddStringToObject(o, "doing", staff_state(st->state)) &&
              cJSON_AddNumberToObject(o, "pages_in_hand", st->n_pages) &&
-             cJSON_AddNumberToObject(o, "pages_done", st->done);
+             cJSON_AddNumberToObject(o, "pages_done", st->done) &&
+             (!st->machine ||
+              cJSON_AddStringToObject(o, "machine", machine_name(c, st->machine)));
     }
     for (uint32_t i = 0; ok && i < c->data->n_roles; i++) {
         const ClackRole *r = &c->data->roles[i];
@@ -432,6 +454,213 @@ CMD(clack_cmd_career_grant_submit)
     const ClackGrant *g = &c->data->grants[clack_career_find_grant(c->data, grant)];
     return (cJSON_AddStringToObject(result, "grant", g->id) && money(result, "paid", g->pay) &&
             cJSON_AddNumberToObject(result, "checks", rep.checks) && add_status(c, result) &&
+            add_events(c, since, result)) ||
+           clack_oom(err);
+}
+
+/* ------------------------------------------------------------------------ */
+/* Coding sheets                                                             */
+
+static const ClackTestText *arg_sheet(ClackSession *s, const cJSON *args, ClackError *err)
+{
+    const char *name = NULL;
+    if (!career(s, err) || !clack_arg_name(args, "name", true, &name, err))
+        return NULL;
+    const ClackTestText *t = clack_textset_find(&s->project->sheets, name);
+    if (!t) {
+        clack_error_set(err, CLACK_ERR_NOT_FOUND, "there is no coding sheet named %s", name);
+        clack_error_where(err, "args.name");
+    }
+    return t;
+}
+
+CMD(clack_cmd_career_sheet_list)
+{
+    (void)args;
+    if (!career(s, err))
+        return false;
+    cJSON *list = cJSON_AddArrayToObject(result, "sheets");
+    bool ok = list != NULL;
+    for (uint32_t i = 0; ok && i < s->project->sheets.n; i++) {
+        cJSON *str = cJSON_CreateString(s->project->sheets.items[i].name);
+        ok = str != NULL;
+        if (str)
+            cJSON_AddItemToArray(list, str);
+    }
+    return ok || clack_oom(err);
+}
+
+CMD(clack_cmd_career_sheet_read)
+{
+    const ClackTestText *t = arg_sheet(s, args, err);
+    return t && ((cJSON_AddStringToObject(result, "name", t->name) &&
+                  cJSON_AddStringToObject(result, "text", t->text)) ||
+                 clack_oom(err));
+}
+
+CMD(clack_cmd_career_sheet_write)
+{
+    const char *name = NULL, *text = NULL;
+    if (!career(s, err) || !clack_arg_name(args, "name", true, &name, err) ||
+        !clack_arg_str(args, "text", true, &text, err))
+        return false;
+    ClackSheet sh;
+    ClackParseError pe;
+    if (!clack_sheet_parse(text, &sh, &pe)) {
+        clack_error_set(err, CLACK_ERR_SYNTAX, "%s", pe.message);
+        if (pe.line)
+            clack_error_where(err, "text:%u", (unsigned)pe.line);
+        else
+            clack_error_where(err, "text");
+        return false;
+    }
+    bool created = !clack_textset_find(&s->project->sheets, name);
+    if (!clack_textset_set(&s->project->sheets, name, text))
+        return clack_oom(err);
+    clack_session_changed(s);
+    return (cJSON_AddStringToObject(result, "name", name) &&
+            cJSON_AddBoolToObject(result, "created", created) &&
+            cJSON_AddNumberToObject(result, "inputs", sh.n_inputs) &&
+            cJSON_AddNumberToObject(result, "steps", sh.n_steps)) ||
+           clack_oom(err);
+}
+
+CMD(clack_cmd_career_sheet_delete)
+{
+    (void)result;
+    const ClackTestText *t = arg_sheet(s, args, err);
+    if (!t)
+        return false;
+    clack_textset_remove(&s->project->sheets, t->name);
+    clack_session_changed(s);
+    return true;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Machines                                                                  */
+
+static bool machine_json(const ClackCareer *c, const ClackMachine *m, cJSON *o)
+{
+    uint32_t operator_id = 0;
+    for (uint32_t i = 0; i < c->n_staff; i++)
+        if (c->staff[i].machine == m->id)
+            operator_id = c->staff[i].id;
+    bool ok = cJSON_AddStringToObject(o, "machine", m->name) &&
+              cJSON_AddStringToObject(o, "chip", m->chip) && money(o, "cost", m->cost) &&
+              cJSON_AddBoolToObject(o, "commissioned", m->commissioned) &&
+              cJSON_AddNumberToObject(o, "jobs_done", m->done);
+    if (ok && m->commissioned)
+        ok = cJSON_AddStringToObject(o, "job", c->data->jobs[m->job].id) &&
+             cJSON_AddStringToObject(o, "sheet", m->sheet) &&
+             clack_add_time(o, "time_per_job", m->ms_per_job * UINT64_C(1000000000));
+    if (ok)
+        ok = operator_id ? cJSON_AddNumberToObject(o, "operator", operator_id) != NULL
+                         : cJSON_AddNullToObject(o, "operator") != NULL;
+    return ok;
+}
+
+CMD(clack_cmd_career_machine_list)
+{
+    (void)args;
+    ClackCareer *c = career(s, err);
+    if (!c)
+        return false;
+    cJSON *list = cJSON_AddArrayToObject(result, "machines");
+    bool ok = list != NULL;
+    for (uint32_t i = 0; ok && i < c->n_machines; i++) {
+        cJSON *o = cJSON_CreateObject();
+        ok = o != NULL;
+        if (o) {
+            cJSON_AddItemToArray(list, o);
+            ok = machine_json(c, &c->machines[i], o);
+        }
+    }
+    return ok || clack_oom(err);
+}
+
+CMD(clack_cmd_career_machine_build)
+{
+    const char *chip = NULL, *name = NULL;
+    ClackCareer *c = career(s, err);
+    if (!c || !clack_arg_str(args, "chip", false, &chip, err) ||
+        !clack_arg_str(args, "name", false, &name, err))
+        return false;
+    if (!chip)
+        chip = s->project->top;
+    if (!chip) {
+        clack_error_set(err, CLACK_ERR_INVALID_ARGS,
+                        "name the chip to build ('chip'), or set the project's top chip");
+        clack_error_where(err, "args.chip");
+        return false;
+    }
+    if (!name)
+        name = chip;
+    uint64_t since = c->event_seq;
+    char *snapshot = NULL;
+    uint32_t id = 0;
+    ClackCareerError ce;
+    if (!clack_career_build(c, s->project->design, chip, name, &snapshot, &id, &ce)) {
+        refused(err, &ce);
+        if (strcmp(ce.code, "not_era_legal") == 0 || strcmp(ce.code, "not_found") == 0)
+            clack_error_where(err, "args.chip");
+        else if (strcmp(ce.code, "already_exists") == 0 || strcmp(ce.code, "invalid") == 0)
+            clack_error_where(err, "args.name");
+        return false;
+    }
+    bool ok = clack_textset_set(&s->project->machines, name, snapshot);
+    free(snapshot);
+    if (!ok)
+        return clack_oom(err);
+    clack_session_changed(s);
+    int32_t mi = clack_career_find_machine(c, name);
+    return (machine_json(c, &c->machines[mi], result) && money(result, "money", c->money) &&
+            add_events(c, since, result)) ||
+           clack_oom(err);
+}
+
+CMD(clack_cmd_career_machine_commission)
+{
+    const char *name = NULL, *sheet = NULL, *job = NULL;
+    ClackCareer *c = career(s, err);
+    if (!c || !clack_arg_name(args, "machine", true, &name, err) ||
+        !clack_arg_name(args, "sheet", true, &sheet, err) ||
+        !clack_arg_name(args, "job", true, &job, err))
+        return false;
+    const ClackTestText *sh = clack_textset_find(&s->project->sheets, sheet);
+    if (!sh) {
+        clack_error_set(err, CLACK_ERR_NOT_FOUND, "there is no coding sheet named %s", sheet);
+        clack_error_where(err, "args.sheet");
+        return false;
+    }
+    const ClackTestText *snap = clack_textset_find(&s->project->machines, name);
+    ClackSimParams params;
+    clack_session_sim_params(s, &params);
+    uint64_t since = c->event_seq;
+    ClackCommissionReport rep;
+    ClackCareerError ce;
+    if (!clack_career_commission(c, name, snap ? snap->text : NULL, job, sheet, sh->text, &params,
+                                 &rep, &ce)) {
+        refused(err, &ce);
+        if (strcmp(ce.code, "bad_sheet") == 0) {
+            if (rep.line)
+                clack_error_where(err, "sheet %s:%u", sheet, (unsigned)rep.line);
+            else
+                clack_error_where(err, "args.sheet");
+        } else if (strcmp(ce.code, "commission_failed") == 0 ||
+                   strcmp(ce.code, "design_errors") == 0) {
+            clack_error_where(err, "args.machine");
+        } else if (strcmp(ce.code, "not_available") == 0) {
+            clack_error_where(err, "args.job");
+        }
+        /* Commissioning draws sample jobs: the career changed. */
+        clack_session_changed(s);
+        return false;
+    }
+    clack_session_changed(s);
+    int32_t mi = clack_career_find_machine(c, name);
+    return (machine_json(c, &c->machines[mi], result) &&
+            cJSON_AddNumberToObject(result, "samples", rep.samples) &&
+            cJSON_AddNumberToObject(result, "right", rep.right) &&
             add_events(c, since, result)) ||
            clack_oom(err);
 }

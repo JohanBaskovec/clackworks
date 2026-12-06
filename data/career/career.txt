@@ -15,6 +15,10 @@ career
   mistakes 30          # human computers get 30 pages in 1000 wrong
   right 1              # reputation for a right answer...
   wrong 3              # ...and lost for a wrong one
+  samples 8            # sample jobs a machine must get right to be commissioned
+  operator_switch 1s   # an operator setting one switch...
+  operator_lamp 500ms  # ...reading one lamp...
+  operator_page 3s     # ...and taking a page and writing the answer on it
 end
 
 # ---------------------------------------------------------------------------

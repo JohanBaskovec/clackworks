@@ -70,6 +70,8 @@ static const char *const args_answer_page[] = {"answer", "page", NULL};
 static const char *const args_item[] = {"item", NULL};
 static const char *const args_id[] = {"id", NULL};
 static const char *const args_role[] = {"role", NULL};
+static const char *const args_chip_name[] = {"chip", "name", NULL};
+static const char *const args_machine_sheet_job[] = {"machine", "sheet", "job", NULL};
 static const char *const args_path_time[] = {"path", "time", NULL};
 static const char *const args_path_on[] = {"path", "on", NULL};
 static const char *const args_name[] = {"name", NULL};
@@ -100,6 +102,19 @@ static const ClackCommand commands[] = {
      args_answer_page, clack_cmd_career_job_answer},
     {"career.jobs.list", "The pages waiting on the stack, top first, and the kinds of work open.",
      args_limit, clack_cmd_career_jobs_list},
+    {"career.machine.build", "Buy the parts for a chip (default: the top chip) and build it as "
+     "a machine: a frozen copy of the design, named 'name'.",
+     args_chip_name, clack_cmd_career_machine_build},
+    {"career.machine.commission", "Run sample jobs of type 'job' through a machine as coding "
+     "sheet 'sheet' says; once all come out right, an operator can run it for pay.",
+     args_machine_sheet_job, clack_cmd_career_machine_commission},
+    {"career.machine.list", "Your built machines: commissioned for what, how fast, who runs them.",
+     no_args, clack_cmd_career_machine_list},
+    {"career.sheet.delete", "Delete a coding sheet.", args_name, clack_cmd_career_sheet_delete},
+    {"career.sheet.list", "The project's coding sheets.", no_args, clack_cmd_career_sheet_list},
+    {"career.sheet.read", "A coding sheet's text.", args_name, clack_cmd_career_sheet_read},
+    {"career.sheet.write", "Write a coding sheet: how operators run a machine on a job.",
+     args_name_text, clack_cmd_career_sheet_write},
     {"career.shop.buy", "Buy an item from the shop.", args_item, clack_cmd_career_shop_buy},
     {"career.shop.list", "What the shop sells.", no_args, clack_cmd_career_shop_list},
     {"career.staff.fire", "Let a member of staff go.", args_id, clack_cmd_career_staff_fire},

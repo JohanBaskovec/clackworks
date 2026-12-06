@@ -1,4 +1,5 @@
 #include "career.h"
+#include "career_internal.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -10,7 +11,6 @@
 #include "testbench.h"
 #include "units.h"
 
-#define MINUTE_MS UINT64_C(60000)
 
 /* ======================================================================== */
 /* Data files                                                                */
@@ -166,6 +166,14 @@ static bool block_line(DP *p, int block, void *item, const char *key, const char
             return parse_int(p, val, 0, 100, &v) && ((d->rep_right = (int32_t)v), true);
         if (strcmp(key, "wrong") == 0)
             return parse_int(p, val, 0, 100, &v) && ((d->rep_wrong = (int32_t)v), true);
+        if (strcmp(key, "samples") == 0)
+            return parse_u32(p, val, 100, &d->samples);
+        if (strcmp(key, "operator_switch") == 0)
+            return parse_ms(p, val, &d->op_switch_ms);
+        if (strcmp(key, "operator_lamp") == 0)
+            return parse_ms(p, val, &d->op_lamp_ms);
+        if (strcmp(key, "operator_page") == 0)
+            return parse_ms(p, val, &d->op_page_ms);
         break;
     }
     case B_JOB: {
@@ -431,10 +439,10 @@ ClackCareerData *clack_career_data_load(ClackDataError *err)
         else
             parse_file(&p, text);
     }
-    if (!p.failed && (!d->n_jobs || !d->arrival_ms || !d->take)) {
+    if (!p.failed && (!d->n_jobs || !d->arrival_ms || !d->take || !d->samples)) {
         p.file = files[0];
         p.line = 0;
-        dfail(&p, "the career data needs job types, an arrival time and a take");
+        dfail(&p, "the career data needs job types, an arrival time, a take and samples");
     }
     if (p.failed) {
         clack_career_data_free(d);
@@ -471,8 +479,8 @@ FIND(clack_career_find_grant, grants, n_grants)
 /* ======================================================================== */
 /* State                                                                     */
 
-static void emit(ClackCareer *c, ClackCareerEventKind kind, uint32_t staff, uint32_t page,
-                 uint32_t index, int64_t amount)
+void clack_career_emit(ClackCareer *c, ClackCareerEventKind kind, uint32_t staff, uint32_t page,
+                       uint32_t index, int64_t amount)
 {
     ClackCareerEvent *e = &c->events[c->event_seq % CLACK_CAREER_EVENTS];
     *e = (ClackCareerEvent){++c->event_seq, c->clock, kind, staff, page, index, amount};
@@ -497,8 +505,12 @@ bool clack_career_job_open(const ClackCareer *c, uint32_t job)
         return false;
     if (j->requires == CLACK_REQ_TYPEWRITER && !c->typewriter)
         return false;
-    if (j->requires == CLACK_REQ_MACHINE)
-        return false; /* until machines can take work (M3b.4) */
+    if (j->requires == CLACK_REQ_MACHINE) {
+        for (uint32_t i = 0; i < c->n_machines; i++)
+            if (c->machines[i].commissioned && c->machines[i].job == job)
+                return true;
+        return false;
+    }
     return true;
 }
 
@@ -540,12 +552,11 @@ static void finish_page(const ClackCareerData *d, ClackPage *pg)
         snprintf(pg->text + len, sizeof pg->text - len, " =");
 }
 
-/* Writes a page of job type `job` with fresh operands. */
-static void make_page(ClackCareer *c, uint32_t job, ClackPage *pg)
+/* Fills pg (but its id) with a calculation of job type `job`. */
+void clack_career_draw_page(ClackCareer *c, uint32_t job, ClackPage *pg)
 {
     const ClackJobType *j = &c->data->jobs[job];
     memset(pg, 0, sizeof *pg);
-    pg->id = ++c->next_page_id;
     pg->job = (uint16_t)job;
     pg->n = (uint8_t)j->operands;
     for (uint32_t i = 0; i < j->operands; i++)
@@ -560,6 +571,13 @@ static void make_page(ClackCareer *c, uint32_t job, ClackPage *pg)
         pg->operands[1] = dv;
     }
     finish_page(c->data, pg);
+}
+
+/* Writes a page of job type `job` with fresh operands. */
+static void make_page(ClackCareer *c, uint32_t job, ClackPage *pg)
+{
+    clack_career_draw_page(c, job, pg);
+    pg->id = ++c->next_page_id;
 }
 
 /* Room for `extra` more pages on the stack. */
@@ -596,7 +614,7 @@ static bool push_random_page(ClackCareer *c)
         k++;
     }
     make_page(c, open[k], &c->stack[c->n_stack++]);
-    emit(c, CLACK_EV_PAGE_ARRIVED, 0, c->stack[c->n_stack - 1].id, 0, 0);
+    clack_career_emit(c, CLACK_EV_PAGE_ARRIVED, 0, c->stack[c->n_stack - 1].id, 0, 0);
     return true;
 }
 
@@ -638,6 +656,7 @@ void clack_career_free(ClackCareer *c)
     free(c->grant_paid);
     free(c->stack);
     free(c->staff);
+    free(c->machines);
     free(c);
 }
 
@@ -658,35 +677,91 @@ static void page_done(ClackCareer *c, const ClackPage *pg, bool right, uint32_t 
         int64_t pay = c->data->jobs[pg->job].pay;
         c->money += pay;
         reputation_change(c, c->data->rep_right);
-        emit(c, CLACK_EV_EARNED, staff, pg->id, pg->job, pay);
+        clack_career_emit(c, CLACK_EV_EARNED, staff, pg->id, pg->job, pay);
     } else {
         c->wrong++;
         reputation_change(c, -c->data->rep_wrong);
-        emit(c, CLACK_EV_MISTAKE, staff, pg->id, pg->job, 0);
+        clack_career_emit(c, CLACK_EV_MISTAKE, staff, pg->id, pg->job, 0);
     }
 }
 
 /* ------------------------------------------------------------------------ */
 /* Staff                                                                     */
 
-static uint64_t page_time(ClackCareer *c, const ClackPage *pg)
+static ClackMachine *machine_by_id(ClackCareer *c, uint32_t id)
 {
+    for (uint32_t i = 0; id && i < c->n_machines; i++)
+        if (c->machines[i].id == id)
+            return &c->machines[i];
+    return NULL;
+}
+
+/* How long the page takes: a human computer's speed varies; an operator
+ * takes what commissioning measured. */
+static uint64_t page_time(ClackCareer *c, const ClackStaff *st, const ClackPage *pg)
+{
+    const ClackMachine *m = machine_by_id(c, st->machine);
+    if (m)
+        return m->ms_per_job;
     uint64_t t = c->data->jobs[pg->job].human_ms;
     return t * (800 + clack_rng_below(&c->rng, 401)) / 1000;
 }
 
-/* At the stack: take pages if there are any. */
+/* Can this member of staff work this page? Operators take their machine's
+ * kind of work; human computers leave machine work alone. */
+static bool suits(ClackCareer *c, const ClackStaff *st, const ClackPage *pg)
+{
+    const ClackMachine *m = machine_by_id(c, st->machine);
+    if (m)
+        return pg->job == m->job;
+    return c->data->jobs[pg->job].requires != CLACK_REQ_MACHINE;
+}
+
+/* At the stack: take pages if there are any for them (newest first). */
 static void staff_take(ClackCareer *c, ClackStaff *st)
 {
-    if (c->n_stack == 0) {
+    st->n_pages = 0;
+    for (uint32_t i = c->n_stack; i-- > 0 && st->n_pages < c->data->take;) {
+        if (!suits(c, st, &c->stack[i]))
+            continue;
+        st->pages[st->n_pages++] = c->stack[i];
+        memmove(&c->stack[i], &c->stack[i + 1], (c->n_stack - i - 1) * sizeof *c->stack);
+        c->n_stack--;
+    }
+    if (st->n_pages == 0) {
         st->state = CLACK_STAFF_WAITING;
         return;
     }
-    st->n_pages = 0;
-    while (st->n_pages < c->data->take && c->n_stack > 0)
-        st->pages[st->n_pages++] = c->stack[--c->n_stack];
+    /* Worked in the order taken: the last page in the array first. */
+    for (uint32_t a = 0, b = st->n_pages - 1; a < b; a++, b--) {
+        ClackPage t = st->pages[a];
+        st->pages[a] = st->pages[b];
+        st->pages[b] = t;
+    }
     st->state = CLACK_STAFF_TO_DESK;
     st->until = c->clock + c->data->walk_ms;
+}
+
+void clack_career_assign_operators(ClackCareer *c)
+{
+    for (uint32_t m = 0; m < c->n_machines; m++) {
+        ClackMachine *mc = &c->machines[m];
+        if (!mc->commissioned)
+            continue;
+        bool manned = false;
+        for (uint32_t i = 0; i < c->n_staff && !manned; i++)
+            manned = c->staff[i].machine == mc->id;
+        for (uint32_t i = 0; i < c->n_staff && !manned; i++) {
+            ClackStaff *st = &c->staff[i];
+            if (strcmp(c->data->roles[st->role].id, "operator") != 0 || st->machine)
+                continue;
+            st->machine = mc->id;
+            st->state = CLACK_STAFF_TO_STACK;
+            st->until = c->clock + c->data->walk_ms;
+            clack_career_emit(c, CLACK_EV_ASSIGNED, st->id, 0, mc->id, 0);
+            manned = true;
+        }
+    }
 }
 
 /* The current activity of st just finished. */
@@ -698,15 +773,19 @@ static void staff_step(ClackCareer *c, ClackStaff *st)
         break;
     case CLACK_STAFF_TO_DESK:
         st->state = CLACK_STAFF_WORKING;
-        st->until = c->clock + page_time(c, &st->pages[st->n_pages - 1]);
+        st->until = c->clock + page_time(c, st, &st->pages[st->n_pages - 1]);
         break;
     case CLACK_STAFF_WORKING: {
         const ClackPage *pg = &st->pages[--st->n_pages];
-        bool right = clack_rng_below(&c->rng, 1000) >= c->data->mistakes_milli;
+        /* A commissioned machine gets every sample right; people slip. */
+        ClackMachine *m = machine_by_id(c, st->machine);
+        bool right = m || clack_rng_below(&c->rng, 1000) >= c->data->mistakes_milli;
+        if (m)
+            m->done++;
         page_done(c, pg, right, st->id);
         st->done++;
         if (st->n_pages) {
-            st->until = c->clock + page_time(c, &st->pages[st->n_pages - 1]);
+            st->until = c->clock + page_time(c, st, &st->pages[st->n_pages - 1]);
         } else {
             st->state = CLACK_STAFF_TO_STACK;
             st->until = c->clock + c->data->walk_ms;
@@ -755,14 +834,14 @@ void clack_career_advance(ClackCareer *c, uint64_t ms)
             if (c->n_stack < c->data->max_stack)
                 push_random_page(c);
             c->next_arrival = c->clock + arrival_interval(c);
-            /* Anyone waiting at the stack takes the new page. */
+            /* Anyone waiting at the stack takes the new page if it suits them. */
             for (uint32_t i = 0; i < c->n_staff && c->n_stack; i++)
                 if (c->staff[i].state == CLACK_STAFF_WAITING)
                     staff_take(c, &c->staff[i]);
         } else if (who == -2) {
             int64_t w = wages_per_minute(c);
             c->money -= w;
-            emit(c, CLACK_EV_WAGES, 0, 0, 0, -w);
+            clack_career_emit(c, CLACK_EV_WAGES, 0, 0, 0, -w);
             c->next_wages = c->clock + MINUTE_MS;
         } else {
             staff_step(c, &c->staff[who]);
@@ -777,7 +856,7 @@ void clack_career_advance(ClackCareer *c, uint64_t ms)
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((format(printf, 3, 4)))
 #endif
-static bool refuse(ClackCareerError *err, const char *code, const char *fmt, ...)
+bool clack_career_refuse(ClackCareerError *err, const char *code, const char *fmt, ...)
 {
     err->code = code;
     va_list ap;
@@ -787,14 +866,14 @@ static bool refuse(ClackCareerError *err, const char *code, const char *fmt, ...
     return false;
 }
 
-static bool afford(const ClackCareer *c, int64_t price, ClackCareerError *err)
+bool clack_career_afford(const ClackCareer *c, int64_t price, ClackCareerError *err)
 {
     if (c->money >= price)
         return true;
     char p[32], m[32];
     clack_format_money(p, sizeof p, price);
     clack_format_money(m, sizeof m, c->money);
-    return refuse(err, "not_enough_money", "that costs $%s and you have $%s", p, m);
+    return clack_career_refuse(err, "not_enough_money", "that costs $%s and you have $%s", p, m);
 }
 
 static bool parse_answer(const char *s, int64_t *out)
@@ -825,17 +904,17 @@ bool clack_career_answer(ClackCareer *c, uint32_t page_id, const char *answer, b
 {
     memset(err, 0, sizeof *err);
     if (c->n_stack == 0)
-        return refuse(err, "empty_stack", "there are no pages waiting");
+        return clack_career_refuse(err, "empty_stack", "there are no pages waiting");
     uint32_t i = c->n_stack - 1;
     if (page_id) {
         for (i = 0; i < c->n_stack && c->stack[i].id != page_id; i++)
             ;
         if (i == c->n_stack)
-            return refuse(err, "not_found", "page %u is not on the stack", (unsigned)page_id);
+            return clack_career_refuse(err, "not_found", "page %u is not on the stack", (unsigned)page_id);
     }
     int64_t v = 0;
     if (!parse_answer(answer, &v))
-        return refuse(err, "bad_answer", "an answer is a whole number, like 42 or -7");
+        return clack_career_refuse(err, "bad_answer", "an answer is a whole number, like 42 or -7");
     ClackPage pg = c->stack[i];
     memmove(&c->stack[i], &c->stack[i + 1], (c->n_stack - i - 1) * sizeof *c->stack);
     c->n_stack--;
@@ -849,22 +928,22 @@ bool clack_career_buy(ClackCareer *c, const char *id, ClackCareerError *err)
     memset(err, 0, sizeof *err);
     int32_t i = clack_career_find_item(c->data, id);
     if (i < 0)
-        return refuse(err, "not_found", "the shop has no item '%s'", id);
+        return clack_career_refuse(err, "not_found", "the shop has no item '%s'", id);
     const ClackShopItem *it = &c->data->items[i];
     if (c->owned[i])
-        return refuse(err, "already_owned", "you already have %s", it->title);
+        return clack_career_refuse(err, "already_owned", "you already have %s", it->title);
     if (it->era > c->era)
-        return refuse(err, "not_available", "%s isn't on sale yet", it->title);
-    if (!afford(c, it->price, err))
+        return clack_career_refuse(err, "not_available", "%s isn't on sale yet", it->title);
+    if (!clack_career_afford(c, it->price, err))
         return false;
     c->money -= it->price;
     c->owned[i] = 1;
-    emit(c, CLACK_EV_BOUGHT, 0, 0, (uint32_t)i, -it->price);
+    clack_career_emit(c, CLACK_EV_BOUGHT, 0, 0, (uint32_t)i, -it->price);
     if (it->gives == CLACK_GIVES_TYPEWRITER) {
         c->typewriter = true;
     } else if (it->gives_era > c->era) {
         c->era = it->gives_era;
-        emit(c, CLACK_EV_ERA, 0, 0, c->era, 0);
+        clack_career_emit(c, CLACK_EV_ERA, 0, 0, c->era, 0);
     }
     return true;
 }
@@ -875,18 +954,18 @@ bool clack_career_hire(ClackCareer *c, const char *role, uint32_t *staff_id,
     memset(err, 0, sizeof *err);
     int32_t r = clack_career_find_role(c->data, role);
     if (r < 0)
-        return refuse(err, "not_found", "there is no staff role '%s'", role);
+        return clack_career_refuse(err, "not_found", "there is no staff role '%s'", role);
     const ClackRole *ro = &c->data->roles[r];
     if (ro->era > c->era)
-        return refuse(err, "not_available", "nobody is looking for work as a %s yet",
+        return clack_career_refuse(err, "not_available", "nobody is looking for work as a %s yet",
                       ro->title);
-    if (!afford(c, ro->hire, err))
+    if (!clack_career_afford(c, ro->hire, err))
         return false;
     if (c->n_staff == c->cap_staff) {
         uint32_t cap = c->cap_staff ? c->cap_staff * 2 : 8;
         ClackStaff *s = realloc(c->staff, cap * sizeof *s);
         if (!s)
-            return refuse(err, "internal", "out of memory");
+            return clack_career_refuse(err, "internal", "out of memory");
         c->staff = s;
         c->cap_staff = cap;
     }
@@ -906,7 +985,8 @@ bool clack_career_hire(ClackCareer *c, const char *role, uint32_t *staff_id,
     }
     if (staff_id)
         *staff_id = st->id;
-    emit(c, CLACK_EV_HIRED, st->id, 0, (uint32_t)r, -ro->hire);
+    clack_career_emit(c, CLACK_EV_HIRED, st->id, 0, (uint32_t)r, -ro->hire);
+    clack_career_assign_operators(c);
     return true;
 }
 
@@ -919,15 +999,16 @@ bool clack_career_fire(ClackCareer *c, uint32_t staff_id, ClackCareerError *err)
             continue;
         /* Pages they were holding go back on the stack. */
         if (!stack_reserve(c, st->n_pages))
-            return refuse(err, "internal", "out of memory");
+            return clack_career_refuse(err, "internal", "out of memory");
         while (st->n_pages)
             c->stack[c->n_stack++] = st->pages[--st->n_pages];
-        emit(c, CLACK_EV_FIRED, staff_id, 0, st->role, 0);
+        clack_career_emit(c, CLACK_EV_FIRED, staff_id, 0, st->role, 0);
         memmove(st, st + 1, (c->n_staff - i - 1) * sizeof *st);
         c->n_staff--;
+        clack_career_assign_operators(c); /* someone else takes over the machine */
         return true;
     }
-    return refuse(err, "not_found", "there is nobody with staff id %u", (unsigned)staff_id);
+    return clack_career_refuse(err, "not_found", "there is nobody with staff id %u", (unsigned)staff_id);
 }
 
 /* ------------------------------------------------------------------------ */
@@ -964,27 +1045,27 @@ bool clack_career_submit_grant(ClackCareer *c, const char *grant, const ClackDes
     memset(report, 0, sizeof *report);
     int32_t gi = clack_career_find_grant(c->data, grant);
     if (gi < 0)
-        return refuse(err, "not_found", "there is no grant '%s'", grant);
+        return clack_career_refuse(err, "not_found", "there is no grant '%s'", grant);
     const ClackGrant *g = &c->data->grants[gi];
     if (g->era > c->era)
-        return refuse(err, "not_available", "the %s grant opens in era %u", g->id,
+        return clack_career_refuse(err, "not_available", "the %s grant opens in era %u", g->id,
                       (unsigned)g->era);
     if (c->grant_paid[gi])
-        return refuse(err, "already_paid", "you already received the %s grant", g->id);
+        return clack_career_refuse(err, "already_paid", "you already received the %s grant", g->id);
     if (!clack_design_find(design, chip))
-        return refuse(err, "not_found", "there is no chip named %s", chip);
+        return clack_career_refuse(err, "not_found", "there is no chip named %s", chip);
     ClackPartKind bad = clack_career_illegal_part(design, chip, c->era);
     if (bad != CLACK_PART_KIND_COUNT)
-        return refuse(err, "not_era_legal", "chip %s uses %s, which belongs to era %u", chip,
+        return clack_career_refuse(err, "not_era_legal", "chip %s uses %s, which belongs to era %u", chip,
                       clack_part_kind_name(bad), (unsigned)clack_part_kind_era(bad));
 
     ClackTestBench *tb;
     ClackParseError pe;
     if (!clack_testbench_parse(clack_data_get(g->test), &tb, &pe))
-        return refuse(err, "test_error", "the grant's test bench is broken: %s", pe.message);
+        return clack_career_refuse(err, "test_error", "the grant's test bench is broken: %s", pe.message);
     if (!clack_testbench_set_chip(tb, chip)) {
         clack_testbench_free(tb);
-        return refuse(err, "internal", "out of memory");
+        return clack_career_refuse(err, "internal", "out of memory");
     }
     ClackTestResult res;
     bool passed = clack_testbench_run(tb, design, params, &res);
@@ -993,14 +1074,14 @@ bool clack_career_submit_grant(ClackCareer *c, const char *grant, const ClackDes
     report->failed = res.failed;
     bool ok = true;
     if (!res.ran) {
-        ok = refuse(err, "test_error", "%s", res.error);
+        ok = clack_career_refuse(err, "test_error", "%s", res.error);
     } else if (!passed) {
         const ClackTestFailure *f = res.n_failures ? &res.failures[0] : NULL;
         if (f)
             snprintf(report->first_failure, sizeof report->first_failure,
                      "step %u: %s should be %s but is %s", (unsigned)f->line, f->signal,
                      f->expected, f->actual);
-        ok = refuse(err, "test_failed", "chip %s doesn't do the job yet: %u of %u checks failed%s%s",
+        ok = clack_career_refuse(err, "test_failed", "chip %s doesn't do the job yet: %u of %u checks failed%s%s",
                     chip, (unsigned)res.failed, (unsigned)res.checks, f ? "; first, " : "",
                     report->first_failure);
     }
@@ -1009,7 +1090,7 @@ bool clack_career_submit_grant(ClackCareer *c, const char *grant, const ClackDes
         return false;
     c->grant_paid[gi] = 1;
     c->money += g->pay;
-    emit(c, CLACK_EV_GRANT, 0, 0, (uint32_t)gi, g->pay);
+    clack_career_emit(c, CLACK_EV_GRANT, 0, 0, (uint32_t)gi, g->pay);
     return true;
 }
 
@@ -1040,15 +1121,30 @@ char *clack_career_write(const ClackCareer *c)
     clack_sb_printf(&sb, "rng %llu\n", (unsigned long long)c->rng.state);
     clack_sb_printf(&sb, "next_page %u\n", (unsigned)c->next_page_id);
     clack_sb_printf(&sb, "next_staff %u\n", (unsigned)c->next_staff_id);
+    clack_sb_printf(&sb, "next_machine %u\n", (unsigned)c->next_machine_id);
     for (uint32_t i = 0; i < c->data->n_items; i++)
         if (c->owned[i])
             clack_sb_printf(&sb, "owned %s\n", c->data->items[i].id);
     for (uint32_t i = 0; i < c->data->n_grants; i++)
         if (c->grant_paid[i])
             clack_sb_printf(&sb, "grant %s\n", c->data->grants[i].id);
-    for (uint32_t i = 0; i < c->n_staff; i++)
-        clack_sb_printf(&sb, "staff %u %s %u\n", (unsigned)c->staff[i].id,
+    /* machine ID NAME CHIP COST DONE [JOB SHEET MS_PER_JOB] */
+    for (uint32_t i = 0; i < c->n_machines; i++) {
+        const ClackMachine *m = &c->machines[i];
+        clack_sb_printf(&sb, "machine %u %s %s %lld %u", (unsigned)m->id, m->name, m->chip,
+                        (long long)m->cost, (unsigned)m->done);
+        if (m->commissioned)
+            clack_sb_printf(&sb, " %s %s %llu", c->data->jobs[m->job].id, m->sheet,
+                            (unsigned long long)m->ms_per_job);
+        clack_sb_append_char(&sb, '\n');
+    }
+    for (uint32_t i = 0; i < c->n_staff; i++) {
+        clack_sb_printf(&sb, "staff %u %s %u", (unsigned)c->staff[i].id,
                         c->data->roles[c->staff[i].role].id, (unsigned)c->staff[i].done);
+        if (c->staff[i].machine)
+            clack_sb_printf(&sb, " %u", (unsigned)c->staff[i].machine);
+        clack_sb_append_char(&sb, '\n');
+    }
     /* Pages in staff hands are saved back on the stack. */
     for (uint32_t i = 0; i < c->n_stack; i++)
         write_page(&sb, c, &c->stack[i]);
@@ -1138,6 +1234,42 @@ ClackCareer *clack_career_read(const ClackCareerData *data, const char *text,
             good = read_u64(tok[1], &v) && ((c->next_page_id = (uint32_t)v), true);
         else if (good && strcmp(k, "next_staff") == 0)
             good = read_u64(tok[1], &v) && ((c->next_staff_id = (uint32_t)v), true);
+        else if (good && strcmp(k, "next_machine") == 0)
+            good = read_u64(tok[1], &v) && ((c->next_machine_id = (uint32_t)v), true);
+        else if ((n == 6 || n == 9) && strcmp(k, "machine") == 0) {
+            uint64_t id = 0, cost = 0, done = 0, ms = 0;
+            int32_t j = n == 9 ? clack_career_find_job(data, tok[6]) : 0;
+            good = read_u64(tok[1], &id) && id && id <= UINT32_MAX && clack_is_name(tok[2]) &&
+                   strlen(tok[2]) < sizeof c->machines->name && clack_is_name(tok[3]) &&
+                   strlen(tok[3]) < sizeof c->machines->chip && read_u64(tok[4], &cost) &&
+                   cost < (UINT64_C(1) << 62) && read_u64(tok[5], &done) && j >= 0 &&
+                   (n == 6 || (clack_is_name(tok[7]) && strlen(tok[7]) < sizeof c->machines->sheet &&
+                               read_u64(tok[8], &ms) && ms > 0));
+            if (good && c->n_machines == c->cap_machines) {
+                uint32_t cap = c->cap_machines ? c->cap_machines * 2 : 4;
+                ClackMachine *m = realloc(c->machines, cap * sizeof *m);
+                good = m != NULL;
+                if (m) {
+                    c->machines = m;
+                    c->cap_machines = cap;
+                }
+            }
+            if (good) {
+                ClackMachine *m = &c->machines[c->n_machines++];
+                memset(m, 0, sizeof *m);
+                m->id = (uint32_t)id;
+                strcpy(m->name, tok[2]);
+                strcpy(m->chip, tok[3]);
+                m->cost = (int64_t)cost;
+                m->done = (uint32_t)done;
+                if (n == 9) {
+                    m->commissioned = true;
+                    m->job = (uint16_t)j;
+                    strcpy(m->sheet, tok[7]);
+                    m->ms_per_job = ms;
+                }
+            }
+        }
         else if (good && strcmp(k, "owned") == 0) {
             int32_t i = clack_career_find_item(data, tok[1]);
             good = i >= 0;
@@ -1149,10 +1281,11 @@ ClackCareer *clack_career_read(const ClackCareerData *data, const char *text,
         } else if (good && strcmp(k, "grant") == 0) {
             int32_t i = clack_career_find_grant(data, tok[1]);
             good = i >= 0 && ((c->grant_paid[i] = 1), true);
-        } else if (n == 4 && strcmp(k, "staff") == 0) {
+        } else if ((n == 4 || n == 5) && strcmp(k, "staff") == 0) {
             int32_t r = clack_career_find_role(data, tok[2]);
-            uint64_t id = 0, done = 0;
-            good = r >= 0 && read_u64(tok[1], &id) && read_u64(tok[3], &done);
+            uint64_t id = 0, done = 0, machine = 0;
+            good = r >= 0 && read_u64(tok[1], &id) && read_u64(tok[3], &done) &&
+                   (n == 4 || (read_u64(tok[4], &machine) && machine && machine <= UINT32_MAX));
             if (good && c->n_staff == c->cap_staff) {
                 uint32_t cap = c->cap_staff ? c->cap_staff * 2 : 8;
                 ClackStaff *st = realloc(c->staff, cap * sizeof *st);
@@ -1168,8 +1301,9 @@ ClackCareer *clack_career_read(const ClackCareerData *data, const char *text,
                 st->id = (uint32_t)id;
                 st->role = (uint16_t)r;
                 st->done = (uint32_t)done;
+                st->machine = (uint32_t)machine;
                 bool computer = strcmp(data->roles[r].id, "computer") == 0;
-                st->state = computer ? CLACK_STAFF_TO_STACK : CLACK_STAFF_IDLE;
+                st->state = computer || machine ? CLACK_STAFF_TO_STACK : CLACK_STAFF_IDLE;
                 st->until = c->clock + data->walk_ms;
             }
         } else if (n >= 3 && strcmp(k, "page") == 0) {
@@ -1200,6 +1334,21 @@ ClackCareer *clack_career_read(const ClackCareerData *data, const char *text,
         if (!good) {
             err->line = line_no;
             snprintf(err->message, sizeof err->message, "can't read this line");
+            ok = false;
+        }
+    }
+    if (!ok) {
+        clack_career_free(c);
+        return NULL;
+    }
+    /* Operators run machines that exist and are commissioned. */
+    for (uint32_t i = 0; ok && i < c->n_staff; i++) {
+        const ClackMachine *m = machine_by_id(c, c->staff[i].machine);
+        if (c->staff[i].machine && (!m || !m->commissioned)) {
+            err->line = 0;
+            snprintf(err->message, sizeof err->message,
+                     "staff %u runs machine %u, which isn't commissioned",
+                     (unsigned)c->staff[i].id, (unsigned)c->staff[i].machine);
             ok = false;
         }
     }

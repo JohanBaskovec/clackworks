@@ -34,7 +34,7 @@ static bool add_info(const ClackSession *s, cJSON *result)
                             : cJSON_AddNullToObject(result, "path")) &&
            cJSON_AddBoolToObject(result, "unsaved_changes", s->revision != s->saved_revision) &&
            cJSON_AddNumberToObject(result, "chips", p->design->n_chips) &&
-           cJSON_AddNumberToObject(result, "tests", p->n_tests) &&
+           cJSON_AddNumberToObject(result, "tests", p->tests.n) &&
            cJSON_AddStringToObject(result, "mode", p->career ? "career" : "sandbox") &&
            add_settings(p, result);
 }
@@ -105,6 +105,17 @@ CMD(clack_cmd_project_open)
         }
         free(p->career_text);
         p->career_text = NULL;
+        /* Every built machine has its frozen design in machines/. */
+        for (uint32_t i = 0; i < p->career->n_machines; i++) {
+            const char *name = p->career->machines[i].name;
+            if (!clack_textset_find(&p->machines, name)) {
+                clack_error_set(err, CLACK_ERR_IO, "machine %s has no design (machines/%s.machine)",
+                                name, name);
+                clack_error_where(err, "machines/%s.machine", name);
+                clack_project_free(p);
+                return false;
+            }
+        }
     }
     if (!clack_session_set_project(s, p, path))
         return clack_oom(err);

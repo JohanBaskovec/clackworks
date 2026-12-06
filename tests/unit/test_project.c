@@ -102,8 +102,8 @@ static void test_save_and_load(void)
         free(a);
         free(b);
     }
-    CHECK_INT_EQ(q->n_tests, 1);
-    CHECK_STR_EQ(clack_project_find_test(q, "buf")->text, p->tests[0].text);
+    CHECK_INT_EQ(q->tests.n, 1);
+    CHECK_STR_EQ(clack_project_find_test(q, "buf")->text, p->tests.items[0].text);
 
     /* Saving again changes nothing on disk. */
     char *before = NULL, *after = NULL;

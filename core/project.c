@@ -50,25 +50,23 @@ void clack_project_free(ClackProject *p)
         return;
     free(p->top);
     clack_design_free(p->design);
-    for (uint32_t i = 0; i < p->n_tests; i++) {
-        free(p->tests[i].name);
-        free(p->tests[i].text);
-    }
-    free(p->tests);
+    clack_textset_clear(&p->tests);
+    clack_textset_clear(&p->sheets);
+    clack_textset_clear(&p->machines);
     clack_career_free(p->career);
     free(p->career_text);
     free(p);
 }
 
 /* ------------------------------------------------------------------------ */
-/* Tests                                                                     */
+/* Named texts                                                               */
 
-static uint32_t test_index(const ClackProject *p, const char *name, bool *found)
+static uint32_t text_index(const ClackTextSet *s, const char *name, bool *found)
 {
-    uint32_t lo = 0, hi = p->n_tests;
+    uint32_t lo = 0, hi = s->n;
     while (lo < hi) {
         uint32_t mid = lo + (hi - lo) / 2;
-        int c = strcmp(p->tests[mid].name, name);
+        int c = strcmp(s->items[mid].name, name);
         if (c == 0) {
             *found = true;
             return mid;
@@ -82,23 +80,23 @@ static uint32_t test_index(const ClackProject *p, const char *name, bool *found)
     return lo;
 }
 
-const ClackTestText *clack_project_find_test(const ClackProject *p, const char *name)
+const ClackTestText *clack_textset_find(const ClackTextSet *s, const char *name)
 {
     bool found;
-    uint32_t i = test_index(p, name, &found);
-    return found ? &p->tests[i] : NULL;
+    uint32_t i = text_index(s, name, &found);
+    return found ? &s->items[i] : NULL;
 }
 
-bool clack_project_set_test(ClackProject *p, const char *name, const char *text)
+bool clack_textset_set(ClackTextSet *s, const char *name, const char *text)
 {
     char *t = clack_strdup(text);
     if (!t)
         return false;
     bool found;
-    uint32_t i = test_index(p, name, &found);
+    uint32_t i = text_index(s, name, &found);
     if (found) {
-        free(p->tests[i].text);
-        p->tests[i].text = t;
+        free(s->items[i].text);
+        s->items[i].text = t;
         return true;
     }
     char *n = clack_strdup(name);
@@ -106,34 +104,59 @@ bool clack_project_set_test(ClackProject *p, const char *name, const char *text)
         free(t);
         return false;
     }
-    if (p->n_tests == p->cap_tests) {
-        uint32_t cap = p->cap_tests ? p->cap_tests * 2 : 8;
-        ClackTestText *q = realloc(p->tests, cap * sizeof *q);
+    if (s->n == s->cap) {
+        uint32_t cap = s->cap ? s->cap * 2 : 8;
+        ClackTestText *q = realloc(s->items, cap * sizeof *q);
         if (!q) {
             free(t);
             free(n);
             return false;
         }
-        p->tests = q;
-        p->cap_tests = cap;
+        s->items = q;
+        s->cap = cap;
     }
-    memmove(&p->tests[i + 1], &p->tests[i], (p->n_tests - i) * sizeof *p->tests);
-    p->tests[i] = (ClackTestText){n, t};
-    p->n_tests++;
+    memmove(&s->items[i + 1], &s->items[i], (s->n - i) * sizeof *s->items);
+    s->items[i] = (ClackTestText){n, t};
+    s->n++;
     return true;
+}
+
+bool clack_textset_remove(ClackTextSet *s, const char *name)
+{
+    bool found;
+    uint32_t i = text_index(s, name, &found);
+    if (!found)
+        return false;
+    free(s->items[i].name);
+    free(s->items[i].text);
+    memmove(&s->items[i], &s->items[i + 1], (s->n - i - 1) * sizeof *s->items);
+    s->n--;
+    return true;
+}
+
+void clack_textset_clear(ClackTextSet *s)
+{
+    for (uint32_t i = 0; i < s->n; i++) {
+        free(s->items[i].name);
+        free(s->items[i].text);
+    }
+    free(s->items);
+    memset(s, 0, sizeof *s);
+}
+
+const ClackTestText *clack_project_find_test(const ClackProject *p, const char *name)
+{
+    return clack_textset_find(&p->tests, name);
+}
+
+bool clack_project_set_test(ClackProject *p, const char *name, const char *text)
+{
+    return clack_textset_set(&p->tests, name, text);
 }
 
 bool clack_project_remove_test(ClackProject *p, const char *name)
 {
-    bool found;
-    uint32_t i = test_index(p, name, &found);
-    if (!found)
-        return false;
-    free(p->tests[i].name);
-    free(p->tests[i].text);
-    memmove(&p->tests[i], &p->tests[i + 1], (p->n_tests - i - 1) * sizeof *p->tests);
-    p->n_tests--;
-    return true;
+    return clack_textset_remove(&p->tests, name);
 }
 
 /* ------------------------------------------------------------------------ */
@@ -305,27 +328,29 @@ static bool load_chips(ClackProject *p, const char *dir, ClackProjectError *err)
     return ok;
 }
 
-static bool load_tests(ClackProject *p, const char *dir, ClackProjectError *err)
+/* Reads every dir/sub/NAME.suffix into `set`. A missing folder is empty. */
+static bool load_texts(ClackTextSet *set, const char *dir, const char *sub, const char *suffix,
+                       ClackProjectError *err)
 {
-    char *tests_dir = path_of(dir, "tests", NULL, NULL);
+    char *sub_dir = path_of(dir, sub, NULL, NULL);
     char **names = NULL;
     uint32_t n = 0;
-    bool ok = tests_dir && clack_fs_list(tests_dir, ".test", &names, &n);
-    free(tests_dir);
+    bool ok = sub_dir && clack_fs_list(sub_dir, suffix, &names, &n);
+    free(sub_dir);
     if (!ok)
-        return io_fail(err, "tests", 0, "can't list the tests folder");
+        return io_fail(err, sub, 0, "can't list the %s folder", sub);
     for (uint32_t i = 0; i < n && ok; i++) {
         char file[256];
-        snprintf(file, sizeof file, "tests/%s.test", names[i]);
+        snprintf(file, sizeof file, "%s/%s%s", sub, names[i], suffix);
         if (!clack_is_name(names[i])) {
-            ok = fail(err, file, 0, "'%s' is not a valid test name", names[i]);
+            ok = fail(err, file, 0, "'%s' is not a valid name", names[i]);
             break;
         }
-        char *path = path_of(dir, "tests", names[i], ".test");
+        char *path = path_of(dir, sub, names[i], suffix);
         char *text = NULL;
         if (!path || !clack_fs_read(path, &text))
             ok = io_fail(err, file, 0, "can't read the file");
-        else if (!clack_project_set_test(p, names[i], text))
+        else if (!clack_textset_set(set, names[i], text))
             ok = fail(err, file, 0, "out of memory");
         free(path);
         free(text);
@@ -354,7 +379,9 @@ bool clack_project_load(const char *dir, ClackProject **out, ClackProjectError *
         fail(err, "", 0, "out of memory");
     ok = ok && clack_project_settings_parse(p, text, err);
     free(text);
-    ok = ok && load_chips(p, dir, err) && load_tests(p, dir, err);
+    ok = ok && load_chips(p, dir, err) && load_texts(&p->tests, dir, "tests", ".test", err) &&
+         load_texts(&p->sheets, dir, "sheets", ".sheet", err) &&
+         load_texts(&p->machines, dir, "machines", ".machine", err);
     if (ok) {
         /* Career mode: keep the text for the session to read. */
         char *career_path = path_of(dir, "career.clack", NULL, NULL);
@@ -415,7 +442,38 @@ static bool has_chip(const ClackProject *p, const char *name)
 
 static bool has_test(const ClackProject *p, const char *name)
 {
-    return clack_project_find_test(p, name) != NULL;
+    return clack_textset_find(&p->tests, name) != NULL;
+}
+
+static bool has_sheet(const ClackProject *p, const char *name)
+{
+    return clack_textset_find(&p->sheets, name) != NULL;
+}
+
+static bool has_machine(const ClackProject *p, const char *name)
+{
+    return clack_textset_find(&p->machines, name) != NULL;
+}
+
+/* Writes every text of `set` as dir/sub/NAME.suffix (creating the folder if
+ * there is anything to write), then removes files no longer in the set. */
+static bool save_texts(const ClackProject *p, const ClackTextSet *set, const char *dir,
+                       const char *sub, const char *suffix,
+                       bool (*keep)(const ClackProject *, const char *), ClackProjectError *err)
+{
+    char *sub_dir = path_of(dir, sub, NULL, NULL);
+    if (!sub_dir)
+        return fail(err, "", 0, "out of memory");
+    bool exists = clack_fs_is_dir(sub_dir);
+    bool ok = exists || set->n == 0 || clack_fs_mkdir(sub_dir);
+    free(sub_dir);
+    if (!ok)
+        return io_fail(err, sub, 0, "can't create the %s folder", sub);
+    for (uint32_t i = 0; ok && i < set->n; i++)
+        ok = write_file(dir, sub, set->items[i].name, suffix, set->items[i].text, err);
+    if (ok && (exists || set->n))
+        ok = remove_stale(dir, sub, suffix, keep, p, err);
+    return ok;
 }
 
 bool clack_project_save(const ClackProject *p, const char *dir, ClackProjectError *err)
@@ -440,10 +498,10 @@ bool clack_project_save(const ClackProject *p, const char *dir, ClackProjectErro
                   : fail(err, "", 0, "out of memory");
         free(text);
     }
-    for (uint32_t i = 0; ok && i < p->n_tests; i++)
-        ok = write_file(dir, "tests", p->tests[i].name, ".test", p->tests[i].text, err);
     ok = ok && remove_stale(dir, "chips", ".chip", has_chip, p, err);
-    ok = ok && remove_stale(dir, "tests", ".test", has_test, p, err);
+    ok = ok && save_texts(p, &p->tests, dir, "tests", ".test", has_test, err);
+    ok = ok && save_texts(p, &p->sheets, dir, "sheets", ".sheet", has_sheet, err);
+    ok = ok && save_texts(p, &p->machines, dir, "machines", ".machine", has_machine, err);
     if (ok) {
         char *career = p->career ? clack_career_write(p->career) : NULL;
         const char *text = p->career ? career : p->career_text;
