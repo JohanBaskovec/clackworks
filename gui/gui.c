@@ -396,6 +396,33 @@ static void save_screenshot(Gui *g, const char *path)
     SDL_DestroySurface(s);
 }
 
+static bool open_window(Gui *g)
+{
+    const char *driver = SDL_GetCurrentVideoDriver();
+    if (!driver || strcmp(driver, "offscreen") != 0)
+        return SDL_CreateWindowAndRenderer("Clackworks", g->w, g->h, SDL_WINDOW_RESIZABLE,
+                                           &g->window, &g->r);
+    /* Offscreen (tests): on macOS SDL would give the window OpenGL by
+     * default, which the offscreen driver can't load there; the software
+     * renderer needs none. */
+    SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, "Clackworks");
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, g->w);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, g->h);
+    SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_EXTERNAL_GRAPHICS_CONTEXT_BOOLEAN, true);
+    g->window = SDL_CreateWindowWithProperties(props);
+    SDL_DestroyProperties(props);
+    if (!g->window)
+        return false;
+    g->r = SDL_CreateRenderer(g->window, NULL);
+    if (!g->r) {
+        SDL_DestroyWindow(g->window);
+        g->window = NULL;
+        return false;
+    }
+    return true;
+}
+
 int clack_gui_run(const ClackGuiOptions *opt)
 {
     SDL_SetMainReady();
@@ -411,8 +438,7 @@ int clack_gui_run(const ClackGuiOptions *opt)
     }
     g->w = opt->width > 0 ? opt->width : 1280;
     g->h = opt->height > 0 ? opt->height : 800;
-    if (!SDL_CreateWindowAndRenderer("Clackworks", g->w, g->h, SDL_WINDOW_RESIZABLE, &g->window,
-                                     &g->r)) {
+    if (!open_window(g)) {
         fprintf(stderr, "clackworks: can't open a window: %s\n", SDL_GetError());
         free(g);
         SDL_Quit();
