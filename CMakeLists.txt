@@ -74,6 +74,10 @@ target_include_directories(cjson PUBLIC third_party/cjson)
 
 add_library(clack_core STATIC
     core/version.c
+    core/strbuf.c
+    core/units.c
+    core/model.c
+    core/chipfile.c
     core/netlist.c
     core/eventq.c
     core/sim.c
