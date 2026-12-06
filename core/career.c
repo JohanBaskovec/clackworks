@@ -145,13 +145,14 @@ static bool block_line(DP *p, int block, void *item, const char *key, const char
         return dfail(p, "'%s' needs a value", key);
     switch (block) {
     case B_CAREER: {
-        int64_t v = 0;
         if (strcmp(key, "money") == 0)
             return parse_money(val, &d->money) || dfail(p, "bad amount '%s'", val);
-        if (strcmp(key, "reputation") == 0)
-            return parse_int(p, val, 0, 100, &v) && ((d->reputation = (int32_t)v), true);
         if (strcmp(key, "stack") == 0)
             return parse_u32(p, val, 1000, &d->stack);
+        if (strcmp(key, "min_stack") == 0)
+            return parse_u32(p, val, 1000, &d->min_stack);
+        if (strcmp(key, "refill") == 0)
+            return parse_ms(p, val, &d->refill_ms);
         if (strcmp(key, "max_stack") == 0)
             return parse_u32(p, val, 10000, &d->max_stack);
         if (strcmp(key, "take") == 0)
@@ -162,10 +163,6 @@ static bool block_line(DP *p, int block, void *item, const char *key, const char
             return parse_ms(p, val, &d->walk_ms);
         if (strcmp(key, "mistakes") == 0)
             return parse_u32(p, val, 1000, &d->mistakes_milli);
-        if (strcmp(key, "right") == 0)
-            return parse_int(p, val, 0, 100, &v) && ((d->rep_right = (int32_t)v), true);
-        if (strcmp(key, "wrong") == 0)
-            return parse_int(p, val, 0, 100, &v) && ((d->rep_wrong = (int32_t)v), true);
         if (strcmp(key, "samples") == 0)
             return parse_u32(p, val, 100, &d->samples);
         if (strcmp(key, "operator_switch") == 0)
@@ -296,6 +293,8 @@ static bool check_block(DP *p, int block, void *item)
             return dfail(p, "job %s needs op, operands, range, pay and human", j->id);
         if (j->op == '/' && (j->operands != 2 || j->lo2 < 1 || j->hi2 < j->lo2))
             return dfail(p, "a division job has 2 operands and a range2 above 0");
+        if (j->op == '*' && j->hi2 && (j->operands != 2 || j->hi2 < j->lo2))
+            return dfail(p, "a multiplication job with a range2 has 2 operands");
         if (j->op == '-' && j->operands != 2)
             return dfail(p, "a subtraction job has 2 operands");
         return true;
@@ -439,10 +438,15 @@ ClackCareerData *clack_career_data_load(ClackDataError *err)
         else
             parse_file(&p, text);
     }
-    if (!p.failed && (!d->n_jobs || !d->arrival_ms || !d->take || !d->samples)) {
+    if (!p.failed && (!d->n_jobs || !d->arrival_ms || !d->refill_ms || !d->take || !d->samples)) {
         p.file = files[0];
         p.line = 0;
-        dfail(&p, "the career data needs job types, an arrival time, a take and samples");
+        dfail(&p, "the career data needs job types, arrival and refill times, a take and samples");
+    }
+    if (!p.failed && (d->min_stack > d->max_stack || d->stack > d->max_stack)) {
+        p.file = files[0];
+        p.line = 0;
+        dfail(&p, "the career's stack and min_stack can't be more than max_stack");
     }
     if (p.failed) {
         clack_career_data_free(d);
@@ -565,6 +569,8 @@ void clack_career_draw_page(ClackCareer *c, uint32_t job, ClackPage *pg)
         int64_t t = pg->operands[0];
         pg->operands[0] = pg->operands[1];
         pg->operands[1] = t;
+    } else if (j->op == '*' && j->hi2) {
+        pg->operands[1] = draw(c, j->lo2, j->hi2); /* e.g. 47 x 6 */
     } else if (j->op == '/') {
         int64_t dv = draw(c, j->lo2, j->hi2);
         pg->operands[0] *= dv; /* the quotient times the divisor: divides exactly */
@@ -596,12 +602,15 @@ static bool stack_reserve(ClackCareer *c, uint32_t extra)
     return true;
 }
 
-/* Customers pick among the kinds of work currently open to you. */
-static bool push_random_page(ClackCareer *c)
+static bool suits_job(ClackCareer *c, const ClackStaff *st, uint32_t job);
+
+/* Customers pick among the kinds of work currently open to you (only kinds
+ * `for_staff` can do, when given). */
+static bool push_page_for(ClackCareer *c, const ClackStaff *for_staff)
 {
     uint32_t open[64], n = 0;
     for (uint32_t i = 0; i < c->data->n_jobs && n < 64; i++)
-        if (clack_career_job_open(c, i))
+        if (clack_career_job_open(c, i) && (!for_staff || suits_job(c, for_staff, i)))
             open[n++] = i;
     if (!n)
         return true;
@@ -618,9 +627,14 @@ static bool push_random_page(ClackCareer *c)
     return true;
 }
 
+static bool push_random_page(ClackCareer *c)
+{
+    return push_page_for(c, NULL);
+}
+
 static uint64_t arrival_interval(const ClackCareer *c)
 {
-    return c->data->arrival_ms * 100 / (uint64_t)(50 + c->reputation);
+    return c->data->arrival_ms;
 }
 
 ClackCareer *clack_career_new(const ClackCareerData *data, uint64_t seed)
@@ -636,7 +650,6 @@ ClackCareer *clack_career_new(const ClackCareerData *data, uint64_t seed)
         return NULL;
     }
     c->money = data->money;
-    c->reputation = data->reputation;
     clack_rng_seed(&c->rng, seed ^ UINT64_C(0xC1AC4C0AC4E3));
     for (uint32_t i = 0; i < data->stack; i++)
         if (!push_random_page(c)) {
@@ -660,27 +673,16 @@ void clack_career_free(ClackCareer *c)
     free(c);
 }
 
-static void reputation_change(ClackCareer *c, int32_t delta)
-{
-    c->reputation += delta;
-    if (c->reputation < 0)
-        c->reputation = 0;
-    if (c->reputation > 100)
-        c->reputation = 100;
-}
-
-/* A finished page: paid if right, a complaint if not. */
+/* A finished page: paid if right, nothing if not. */
 static void page_done(ClackCareer *c, const ClackPage *pg, bool right, uint32_t staff)
 {
     c->answered++;
     if (right) {
         int64_t pay = c->data->jobs[pg->job].pay;
         c->money += pay;
-        reputation_change(c, c->data->rep_right);
         clack_career_emit(c, CLACK_EV_EARNED, staff, pg->id, pg->job, pay);
     } else {
         c->wrong++;
-        reputation_change(c, -c->data->rep_wrong);
         clack_career_emit(c, CLACK_EV_MISTAKE, staff, pg->id, pg->job, 0);
     }
 }
@@ -709,12 +711,17 @@ static uint64_t page_time(ClackCareer *c, const ClackStaff *st, const ClackPage 
 
 /* Can this member of staff work this page? Operators take their machine's
  * kind of work; human computers leave machine work alone. */
-static bool suits(ClackCareer *c, const ClackStaff *st, const ClackPage *pg)
+static bool suits_job(ClackCareer *c, const ClackStaff *st, uint32_t job)
 {
     const ClackMachine *m = machine_by_id(c, st->machine);
     if (m)
-        return pg->job == m->job;
-    return c->data->jobs[pg->job].requires != CLACK_REQ_MACHINE;
+        return job == m->job;
+    return c->data->jobs[job].requires != CLACK_REQ_MACHINE;
+}
+
+static bool suits(ClackCareer *c, const ClackStaff *st, const ClackPage *pg)
+{
+    return suits_job(c, st, pg->job);
 }
 
 /* At the stack: take pages if there are any for them (newest first). */
@@ -811,10 +818,31 @@ static int64_t wages_per_minute(const ClackCareer *c)
     return w;
 }
 
+/* Someone waiting at the stack for work they can do, if anyone. */
+static ClackStaff *waiting_staff(ClackCareer *c)
+{
+    for (uint32_t i = 0; i < c->n_staff; i++)
+        if (c->staff[i].state == CLACK_STAFF_WAITING)
+            return &c->staff[i];
+    return NULL;
+}
+
+/* There is always work: when few orders are waiting, or someone is waiting
+ * for work they can do, the next one comes soon. */
+static void hurry_orders(ClackCareer *c)
+{
+    if (c->n_stack < c->data->min_stack || waiting_staff(c)) {
+        uint64_t soon = c->clock + c->data->refill_ms;
+        if (c->next_arrival > soon)
+            c->next_arrival = soon;
+    }
+}
+
 void clack_career_advance(ClackCareer *c, uint64_t ms)
 {
     uint64_t end = c->clock + ms;
     for (;;) {
+        hurry_orders(c);
         /* The next thing to happen. */
         uint64_t t = c->next_arrival;
         int who = -1; /* -1 arrival, -2 wages, else staff index */
@@ -831,7 +859,14 @@ void clack_career_advance(ClackCareer *c, uint64_t ms)
             break;
         c->clock = t;
         if (who == -1) {
-            if (c->n_stack < c->data->max_stack)
+            /* Work for whoever is waiting comes first, even on a full
+             * stack. */
+            ClackStaff *w = waiting_staff(c);
+            if (w) {
+                /* A whole armful, so they don't walk back with one page. */
+                for (uint32_t k = 0; k < c->data->take; k++)
+                    push_page_for(c, w);
+            } else if (c->n_stack < c->data->max_stack)
                 push_random_page(c);
             c->next_arrival = c->clock + arrival_interval(c);
             /* Anyone waiting at the stack takes the new page if it suits them. */
@@ -1112,7 +1147,6 @@ char *clack_career_write(const ClackCareer *c)
     clack_sb_append(&sb, "# clackworks career v1\n");
     clack_sb_printf(&sb, "era %u\n", (unsigned)c->era);
     clack_sb_printf(&sb, "money %lld\n", (long long)c->money);
-    clack_sb_printf(&sb, "reputation %d\n", (int)c->reputation);
     clack_sb_printf(&sb, "clock %llu\n", (unsigned long long)c->clock);
     clack_sb_printf(&sb, "next_arrival %llu\n", (unsigned long long)c->next_arrival);
     clack_sb_printf(&sb, "next_wages %llu\n", (unsigned long long)c->next_wages);
@@ -1216,9 +1250,9 @@ ClackCareer *clack_career_read(const ClackCareerData *data, const char *text,
             bool neg = tok[1][0] == '-';
             good = read_u64(tok[1] + neg, &v) && v < (UINT64_C(1) << 62);
             c->money = neg ? -(int64_t)v : (int64_t)v;
-        } else if (good && strcmp(k, "reputation") == 0)
-            good = read_u64(tok[1], &v) && v <= 100 && ((c->reputation = (int32_t)v), true);
-        else if (good && strcmp(k, "clock") == 0)
+        } else if (good && strcmp(k, "reputation") == 0) {
+            /* saves from before reputation was removed */
+        } else if (good && strcmp(k, "clock") == 0)
             good = read_u64(tok[1], &c->clock);
         else if (good && strcmp(k, "next_arrival") == 0)
             good = read_u64(tok[1], &c->next_arrival);

@@ -213,9 +213,13 @@ static void job_extremes(const ClackJobType *j, int64_t *operand_max, int64_t *a
         *answer_max = j->hi - j->lo;
         break;
     case '*': {
+        if (j->hi2) /* the second operand from range2 */
+            operand_max[1] = j->hi2;
         int64_t a = 1;
-        for (uint32_t i = 0; i < j->operands; i++)
-            a = a > INT64_MAX / (j->hi ? j->hi : 1) ? INT64_MAX : a * j->hi;
+        for (uint32_t i = 0; i < j->operands; i++) {
+            int64_t m = operand_max[i] ? operand_max[i] : 1;
+            a = a > INT64_MAX / m ? INT64_MAX : a * m;
+        }
         *answer_max = a;
         break;
     }

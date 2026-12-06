@@ -10,7 +10,7 @@
  *
  * What exists so far (M3b): orders arriving on a stack of pages, answered by
  * the player or by human computers who walk to the stack, take pages, work
- * them at their desks and earn money; wages; reputation; the shop (a
+ * them at their desks and earn money; wages; the shop (a
  * typewriter, era 1's parts); grants for components shown working on the
  * drawing board; machines built from the player's designs, commissioned
  * with a coding sheet and run by operators. The game data (job types, prices, grants) comes from the
@@ -91,11 +91,12 @@ typedef struct {
 
 typedef struct {
     int64_t money;
-    int32_t reputation;
-    uint32_t stack, max_stack, take;
-    uint64_t arrival_ms, walk_ms;
+    /* Orders: `stack` at the start; never fewer than `min_stack` waiting
+     * (a new one within `refill_ms`), a new one every `arrival_ms` up to
+     * `max_stack`. */
+    uint32_t stack, min_stack, max_stack, take;
+    uint64_t arrival_ms, refill_ms, walk_ms;
     uint32_t mistakes_milli;
-    int32_t rep_right, rep_wrong;
     /* Commissioning: sample jobs, and what an operator's hands take. */
     uint32_t samples;
     uint64_t op_switch_ms, op_lamp_ms, op_page_ms;
@@ -206,7 +207,6 @@ typedef struct ClackCareer {
     const ClackCareerData *data;
     uint32_t era;
     int64_t money;
-    int32_t reputation;
     uint64_t clock;
     uint64_t next_arrival, next_wages;
     uint32_t answered; /* pages answered, by anyone */

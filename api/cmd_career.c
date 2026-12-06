@@ -93,7 +93,6 @@ static bool add_status(const ClackCareer *c, cJSON *o)
     for (uint32_t i = 0; i < c->n_staff; i++)
         wages += c->data->roles[c->staff[i].role].wage;
     return cJSON_AddNumberToObject(o, "era", c->era) && money(o, "money", c->money) &&
-           cJSON_AddNumberToObject(o, "reputation", c->reputation) &&
            clack_add_time(o, "clock", c->clock * UINT64_C(1000000000)) &&
            cJSON_AddNumberToObject(o, "pages_waiting", c->n_stack) &&
            cJSON_AddNumberToObject(o, "answered", c->answered) &&
@@ -283,7 +282,6 @@ CMD(clack_cmd_career_job_answer)
               cJSON_AddStringToObject(result, "text", copy.text) &&
               cJSON_AddBoolToObject(result, "right", right) &&
               money(result, "paid", right ? c->data->jobs[copy.job].pay : 0) &&
-              cJSON_AddNumberToObject(result, "reputation", c->reputation) &&
               money(result, "money", c->money);
     /* A wrong answer comes back from the customer, corrected. */
     if (ok && !right)

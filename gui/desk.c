@@ -81,7 +81,7 @@ void desk_event(Gui *g, const cJSON *e)
     }
     if (strcmp(kind, "mistake") == 0) {
         add_floater(g, fx, fy, C_RED, "wrong!");
-        snprintf(line, sizeof line, "A wrong answer went out%s. Reputation suffers.",
+        snprintf(line, sizeof line, "A wrong answer went out%s: not paid.",
                  by_staff ? " from your office" : "");
     } else if (strcmp(kind, "wages") == 0) {
         snprintf(line, sizeof line, "Wages paid: %s", amount ? amount : "");

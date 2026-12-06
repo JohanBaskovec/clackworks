@@ -6,15 +6,14 @@
 
 career
   money 0.00
-  reputation 10        # 0 to 100
   stack 5              # pages waiting on the desk at the start
-  max_stack 30         # customers stop writing when this many are waiting
-  arrival 6s           # a new page every 6 s at reputation 50 (slower below, faster above)
+  min_stack 4          # there are always at least this many orders waiting...
+  refill 1500ms        # ...a new one comes this soon when there are fewer
+  max_stack 20         # customers stop writing when this many are waiting
+  arrival 8s           # otherwise a new page every 8 s
   walk 3s              # a member of staff walking between their desk and the stack
   take 3               # pages a human computer takes at a time
   mistakes 30          # human computers get 30 pages in 1000 wrong
-  right 1              # reputation for a right answer...
-  wrong 3              # ...and lost for a wrong one
   samples 8            # sample jobs a machine must get right to be commissioned
   operator_switch 1s   # an operator setting one switch...
   operator_lamp 500ms  # ...reading one lamp...
@@ -22,9 +21,11 @@ career
 end
 
 # ---------------------------------------------------------------------------
-# Job types. Operands are drawn from `range` (for /, the quotient's range;
-# the divisor comes from `range2`). `after`: pages answered before customers
-# start sending this kind. `requires`: none, typewriter or machine.
+# Job types. Operands are drawn from `range`; for /, `range` is the
+# quotient's and the divisor comes from `range2`; for *, a `range2` gives the
+# second operand. `after`: pages answered before customers start sending this
+# kind. `requires`: none, typewriter or machine. Pay is in dollars; the first
+# fifteen or so pages pay for a human computer.
 
 job sum1
   era 0
@@ -32,9 +33,32 @@ job sum1
   op +
   operands 2
   range 1 9
-  pay 1.00
-  human 20s
+  pay 3.00
+  human 15s
   after 0
+end
+
+job mul1
+  era 0
+  title Small multiplications
+  op *
+  operands 2
+  range 2 9
+  pay 3.50
+  human 20s
+  after 3
+end
+
+job div1
+  era 0
+  title Small divisions
+  op /
+  operands 2
+  range 2 9
+  range2 2 9
+  pay 3.50
+  human 20s
+  after 6
 end
 
 job sum2
@@ -43,9 +67,9 @@ job sum2
   op +
   operands 2
   range 10 99
-  pay 2.00
+  pay 5.00
   human 30s
-  after 6
+  after 15
 end
 
 job sub2
@@ -54,20 +78,34 @@ job sub2
   op -
   operands 2
   range 10 99
-  pay 2.00
+  pay 5.00
   human 30s
-  after 12
+  after 20
 end
 
-job mul1
+job mul2
   era 0
-  title Times tables
+  title Long multiplication
   op *
   operands 2
-  range 2 12
-  pay 2.50
-  human 30s
-  after 18
+  range 11 99
+  range2 2 9
+  pay 8.00
+  human 45s
+  after 30
+  requires typewriter
+end
+
+job div2
+  era 0
+  title Long division
+  op /
+  operands 2
+  range 12 99
+  range2 2 9
+  pay 8.00
+  human 45s
+  after 40
   requires typewriter
 end
 
@@ -77,34 +115,9 @@ job col4
   op +
   operands 4
   range 10 99
-  pay 4.00
-  human 45s
-  after 25
-  requires typewriter
-end
-
-job mul2
-  era 0
-  title Long multiplication
-  op *
-  operands 2
-  range 11 99
-  pay 6.00
+  pay 15.00
   human 60s
-  after 35
-  requires typewriter
-end
-
-job div1
-  era 0
-  title Long division
-  op /
-  operands 2
-  range 12 99
-  range2 2 9
-  pay 6.00
-  human 60s
-  after 45
+  after 60
   requires typewriter
 end
 
@@ -115,7 +128,7 @@ job msum4
   op +
   operands 2
   range 0 15
-  pay 2.00
+  pay 3.00
   human 25s
   after 0
   requires machine
@@ -127,7 +140,7 @@ end
 item typewriter
   era 0
   title A used typewriter
-  price 20.00
+  price 40.00
   gives typewriter
   text Type your answers instead of writing them. Faster, and neat typed letters bring customers with better-paying work.
 end
@@ -135,7 +148,7 @@ end
 item relay_kit
   era 0
   title Relays, switches and lamps
-  price 150.00
+  price 200.00
   gives era 1
   text A crate of telephone relays, toggle switches, push buttons and lamps, and a drawing board to design with them. Opens era 1.
 end
@@ -146,7 +159,7 @@ end
 role computer
   era 0
   title Human computer
-  hire 50.00
+  hire 45.00
   wage 2.00            # dollars a minute
   text Takes pages from the stack and works them out at their own desk.
 end

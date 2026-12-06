@@ -83,19 +83,50 @@ static void test_opening_and_determinism(void)
     clack_career_data_free(d);
 }
 
+/* There is always work waiting, and the first fifteen or so pages pay for a
+ * human computer. */
+static void test_always_work(void)
+{
+    ClackCareerData *d = load();
+    ClackCareer *c = clack_career_new(d, 5);
+    ClackCareerError err;
+    int32_t computer = -1;
+    for (uint32_t i = 0; i < d->n_roles; i++)
+        if (strcmp(d->roles[i].id, "computer") == 0)
+            computer = (int32_t)i;
+    CHECK(computer >= 0);
+    /* A quick player: a page every 5 s. The stack never runs dry. */
+    for (int i = 0; i < 15; i++) {
+        CHECK(c->n_stack >= 1);
+        CHECK(answer(c, true));
+        clack_career_advance(c, 5000);
+        CHECK(c->n_stack >= d->min_stack);
+    }
+    CHECK(c->money >= d->roles[computer].hire);
+    /* Even answered as fast as possible, the stack fills back up soon. */
+    while (c->n_stack)
+        answer(c, true);
+    bool right = false;
+    CHECK(!clack_career_answer(c, 0, "1", &right, &err));
+    clack_career_advance(c, d->refill_ms * d->min_stack);
+    CHECK_INT_EQ(c->n_stack, d->min_stack);
+    /* A slow player: the stack grows only up to max_stack. */
+    clack_career_advance(c, 3600000);
+    CHECK_INT_EQ(c->n_stack, d->max_stack);
+    clack_career_free(c);
+    clack_career_data_free(d);
+}
+
 static void test_answering(void)
 {
     ClackCareerData *d = load();
     ClackCareer *c = clack_career_new(d, 1);
-    int32_t rep = c->reputation;
     uint32_t n = c->n_stack;
     CHECK(answer(c, true));
-    CHECK_INT_EQ(c->money, 100);
-    CHECK_INT_EQ(c->reputation, rep + 1);
+    CHECK_INT_EQ(c->money, 300);
     CHECK_INT_EQ(c->n_stack, n - 1);
     CHECK(!answer(c, false));
-    CHECK_INT_EQ(c->money, 100);
-    CHECK_INT_EQ(c->reputation, rep + 1 - 3);
+    CHECK_INT_EQ(c->money, 300);
     CHECK_INT_EQ(c->answered, 2);
     CHECK_INT_EQ(c->wrong, 1);
 
@@ -120,7 +151,7 @@ static void test_answering(void)
     uint32_t k = clack_career_events_since(c, 0, ev, 16);
     CHECK_INT_EQ(k, c->answered);
     CHECK_INT_EQ(ev[0].kind, CLACK_EV_EARNED);
-    CHECK_INT_EQ(ev[0].amount, 100);
+    CHECK_INT_EQ(ev[0].amount, 300);
     CHECK_INT_EQ(ev[1].kind, CLACK_EV_MISTAKE);
     CHECK_INT_EQ(clack_career_events_since(c, 2, ev, 16), k - 2);
     CHECK_INT_EQ(ev[0].seq, 3);
@@ -132,21 +163,21 @@ static void test_work_opens_up(void)
 {
     ClackCareerData *d = load();
     ClackCareer *c = clack_career_new(d, 7);
-    int32_t sum2 = clack_career_find_job(d, "sum2"), mul1 = clack_career_find_job(d, "mul1");
+    int32_t sum2 = clack_career_find_job(d, "sum2"), mul2 = clack_career_find_job(d, "mul2");
     CHECK(!clack_career_job_open(c, (uint32_t)sum2));
     c->answered = d->jobs[sum2].after;
     CHECK(clack_career_job_open(c, (uint32_t)sum2));
-    c->answered = d->jobs[mul1].after;
-    CHECK(!clack_career_job_open(c, (uint32_t)mul1)); /* needs the typewriter */
+    c->answered = d->jobs[mul2].after;
+    CHECK(!clack_career_job_open(c, (uint32_t)mul2)); /* needs the typewriter */
 
     ClackCareerError err;
     CHECK(!clack_career_buy(c, "typewriter", &err));
     CHECK_STR_EQ(err.code, "not_enough_money");
-    c->money = 2500;
+    c->money = 4500;
     CHECK(clack_career_buy(c, "typewriter", &err));
     CHECK(c->typewriter);
     CHECK_INT_EQ(c->money, 500);
-    CHECK(clack_career_job_open(c, (uint32_t)mul1));
+    CHECK(clack_career_job_open(c, (uint32_t)mul2));
     CHECK(!clack_career_buy(c, "typewriter", &err));
     CHECK_STR_EQ(err.code, "already_owned");
     CHECK(!clack_career_buy(c, "pony", &err));
@@ -175,7 +206,7 @@ static void test_staff(void)
     c->money = 10000;
     CHECK(clack_career_hire(c, "computer", &id, &err));
     CHECK_INT_EQ(id, 1);
-    CHECK_INT_EQ(c->money, 5000);
+    CHECK_INT_EQ(c->money, 5500);
     CHECK_INT_EQ(c->staff[0].state, CLACK_STAFF_TO_STACK);
 
     /* Walks to the stack, takes pages, walks back, works them. */
@@ -201,7 +232,7 @@ static void test_staff(void)
     }
     CHECK_INT_EQ(wage_events, 10);
     CHECK_INT_EQ(wages, -10 * 200);
-    CHECK_INT_EQ(c->money, 5000 + earned + wages);
+    CHECK_INT_EQ(c->money, 5500 + earned + wages);
 
     /* Firing someone holding pages puts the pages back. */
     while (c->staff[0].n_pages == 0)
@@ -232,7 +263,6 @@ static void test_save_and_load(void)
     CHECK(r != NULL);
     if (r) {
         CHECK_INT_EQ(r->money, c->money);
-        CHECK_INT_EQ(r->reputation, c->reputation);
         CHECK_INT_EQ(r->clock, c->clock);
         CHECK_INT_EQ(r->answered, c->answered);
         CHECK(r->typewriter);
@@ -613,6 +643,13 @@ static void test_build_and_commission(void)
     clack_career_advance(c, 10 * 60000);
     CHECK(c->machines[0].done > 10);
     CHECK_INT_EQ(c->staff[0].done, c->machines[0].done);
+    /* Nobody answers the desk's pages, so the stack is full of work the
+     * operator can't do, yet machine work keeps coming: they are kept busy
+     * (trips of `take` pages, walking both ways). */
+    CHECK_INT_EQ(c->n_stack, d->max_stack);
+    uint64_t trip = 2 * d->walk_ms + d->take * c->machines[0].ms_per_job;
+    uint64_t busy = 10 * 60000 / trip * d->take;
+    CHECK(c->machines[0].done * 10 >= busy * 8);
     /* Operators only take machine work; nobody else does. */
     for (uint32_t i = 0; i < c->staff[0].n_pages; i++)
         CHECK_INT_EQ(c->staff[0].pages[i].job, msum4);
@@ -752,7 +789,7 @@ static void test_career_commands(void)
     CHECK(run_ok(s, "career.start", NULL));
     CHECK_STR_EQ(run_err(s, "career.start", NULL), CLACK_ERR_EXISTS);
 
-    /* Write the gates and reach era 1 (by hand: earning $150 takes a while). */
+    /* Write the gates and reach era 1 (by hand: earning $200 takes a while). */
     cJSON *args = cJSON_CreateObject();
     cJSON_AddStringToObject(args, "text", relay_gates);
     char *json = cJSON_PrintUnformatted(args);
@@ -761,7 +798,7 @@ static void test_career_commands(void)
     cJSON_Delete(args);
     CHECK_STR_EQ(run_err(s, "career.grant.submit", "{\"grant\": \"relay_and\", \"chip\": \"AND\"}"),
                  "not_available");
-    s->project->career->money = 20000;
+    s->project->career->money = 25000;
     CHECK(run_ok(s, "career.shop.buy", "{\"item\": \"relay_kit\"}"));
     CHECK_STR_EQ(run_err(s, "career.shop.buy", "{\"item\": \"relay_kit\"}"), "already_owned");
 
@@ -931,6 +968,7 @@ void suite_career(void)
 {
     RUN_TEST(test_data_loads);
     RUN_TEST(test_opening_and_determinism);
+    RUN_TEST(test_always_work);
     RUN_TEST(test_answering);
     RUN_TEST(test_work_opens_up);
     RUN_TEST(test_staff);

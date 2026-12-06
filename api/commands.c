@@ -128,7 +128,7 @@ static const ClackCommand commands[] = {
      no_args, clack_cmd_career_staff_list},
     {"career.start", "Turn this project into a career: an empty desk and a stack of orders.",
      no_args, clack_cmd_career_start},
-    {"career.status", "Money, reputation, era, the office clock and staff.", no_args,
+    {"career.status", "Money, era, the office clock and staff.", no_args,
      clack_cmd_career_status},
     {"chip.delete", "Delete a chip; lists the chips that used it.", args_name,
      clack_cmd_chip_delete},

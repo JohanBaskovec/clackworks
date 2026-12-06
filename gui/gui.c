@@ -294,8 +294,8 @@ static void top_bar(Gui *g)
     clack_format_money(money, sizeof money, c->money);
     uint64_t sec = c->clock / 1000;
     char right[160];
-    snprintf(right, sizeof right, "$%s   rep %d   era %u   %02llu:%02llu:%02llu%s", money,
-             (int)c->reputation, (unsigned)c->era, (unsigned long long)(sec / 3600),
+    snprintf(right, sizeof right, "$%s   era %u   %02llu:%02llu:%02llu%s", money,
+             (unsigned)c->era, (unsigned long long)(sec / 3600),
              (unsigned long long)(sec / 60 % 60), (unsigned long long)(sec % 60),
              g->paused ? "  PAUSED" : "");
     float tw = ui_text_width(right, TEXT_NORMAL);
