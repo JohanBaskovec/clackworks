@@ -79,6 +79,7 @@ add_library(clack_core STATIC
     core/model.c
     core/chipfile.c
     core/elaborate.c
+    core/testbench.c
     core/netlist.c
     core/eventq.c
     core/sim.c

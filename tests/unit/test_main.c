@@ -26,6 +26,7 @@ static const Suite suites[] = {
     {"jsonl", suite_jsonl},
     {"relay", suite_relay},
     {"switch", suite_switch},
+    {"testbench", suite_testbench},
     {"timing", suite_timing},
 };
 enum { SUITE_COUNT = sizeof suites / sizeof suites[0] };
