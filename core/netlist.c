@@ -56,6 +56,7 @@ void clack_netlist_free(ClackNetlist *nl)
         free(nl->node_names[i]);
     free(nl->node_names);
     free(nl->is_input);
+    free(nl->length_nm);
     free(nl->elems);
     free(nl->loads);
     free(nl->relays);
@@ -80,6 +81,11 @@ ClackNode clack_netlist_add_node(ClackNetlist *nl, const char *name)
         fail(nl, "out of memory");
         return CLACK_NONE;
     }
+    cap = nl->node_cap;
+    if (!grow((void **)&nl->length_nm, &cap, nl->node_count + 1, sizeof(uint64_t))) {
+        fail(nl, "out of memory");
+        return CLACK_NONE;
+    }
     nl->node_cap = cap;
 
     char *copy = NULL;
@@ -94,6 +100,7 @@ ClackNode clack_netlist_add_node(ClackNetlist *nl, const char *name)
     }
     nl->node_names[nl->node_count] = copy;
     nl->is_input[nl->node_count] = 0;
+    nl->length_nm[nl->node_count] = 0;
     return nl->node_count++;
 }
 
@@ -113,6 +120,14 @@ static bool check_node(ClackNetlist *nl, ClackNode n, const char *what)
         fail(nl, "%s: no node %u", what, (unsigned)n);
         return false;
     }
+    return true;
+}
+
+bool clack_netlist_set_length(ClackNetlist *nl, ClackNode node, uint64_t nm)
+{
+    if (!check_node(nl, node, "length"))
+        return false;
+    nl->length_nm[node] = nm;
     return true;
 }
 

@@ -131,6 +131,35 @@ static void test_diode_blocks_reverse(void)
     clack_netlist_free(nl);
 }
 
+static void test_two_level_diode_logic(void)
+{
+    /* (A AND B) OR C in diode logic. The AND's pull-up is ten times stronger
+     * than the OR's pull-down, so the OR doesn't drag it down. When the AND
+     * output is held at 0 by an input, no 1 passes its diode into the OR,
+     * even though the AND's pull-up offers a path to one. */
+    ClackNetlist *nl = clack_netlist_new();
+    ClackNode a = tc_input(nl, "A"), b = tc_input(nl, "B"), c = tc_input(nl, "C");
+    ClackNode and = clack_netlist_add_node(nl, "AND"), y = clack_netlist_add_node(nl, "Y");
+    clack_netlist_add_resistor(nl, CLACK_VDD, and, CLACK_KOHM(10));
+    clack_netlist_add_diode(nl, and, a);
+    clack_netlist_add_diode(nl, and, b);
+    clack_netlist_add_diode(nl, and, y);
+    clack_netlist_add_diode(nl, c, y);
+    clack_netlist_add_resistor(nl, y, CLACK_GND, CLACK_R_MEDIUM);
+    ClackSim *sim = tc_start(nl, 1, CLACK_INIT_ZERO);
+    for (int i = 0; i < 8; i++) {
+        int va = i & 1, vb = (i >> 1) & 1, vc = (i >> 2) & 1;
+        tc_set(sim, a, va ? CLACK_IN_1 : CLACK_IN_0);
+        tc_set(sim, b, vb ? CLACK_IN_1 : CLACK_IN_0);
+        tc_set(sim, c, vc ? CLACK_IN_1 : CLACK_IN_0);
+        CHECK_INT_EQ(V(sim, and), va & vb);
+        CHECK_INT_EQ(V(sim, y), (va & vb) | vc);
+    }
+    CHECK_INT_EQ(clack_sim_diag_count(sim), 0);
+    clack_sim_free(sim);
+    clack_netlist_free(nl);
+}
+
 /* ------------------------------------------------------------------------ */
 /* Timing                                                                    */
 
@@ -145,7 +174,7 @@ static void test_unit_delay_chain(void)
         n[i] = clack_netlist_add_node(nl, NULL);
         tc_cmos_inv(nl, n[i - 1], n[i]);
     }
-    ClackSim *sim = tc_start(nl, 3, CLACK_INIT_RANDOM);
+    ClackSim *sim = tc_start_unit(nl, 3);
     tc_set(sim, a, CLACK_IN_0);
     CHECK_INT_EQ(V(sim, n[4]), CLACK_0);
 
@@ -156,7 +185,7 @@ static void test_unit_delay_chain(void)
     CHECK_INT_EQ(V(sim, n[4]), CLACK_0);
     clack_sim_run_until(sim, t0 + 4);
     CHECK_INT_EQ(V(sim, n[4]), CLACK_1);
-    CHECK(clack_sim_settle(sim, 100));
+    CHECK(clack_sim_settle(sim, TC_LONG));
 
     clack_sim_free(sim);
     clack_netlist_free(nl);
@@ -171,7 +200,7 @@ static void test_inertial_delay_swallows_short_pulse(void)
     ClackNode z = clack_netlist_add_node(nl, "Z");
     tc_cmos_inv(nl, a, y);
     tc_cmos_inv(nl, y, z);
-    ClackSim *sim = tc_start(nl, 3, CLACK_INIT_RANDOM);
+    ClackSim *sim = tc_start_unit(nl, 3);
     tc_set(sim, a, CLACK_IN_0);
 
     uint64_t t0 = clack_sim_time(sim);
@@ -196,7 +225,7 @@ static void test_ring_oscillator_never_settles(void)
         n[i] = clack_netlist_add_node(nl, NULL);
     for (int i = 0; i < 3; i++)
         tc_cmos_inv(nl, n[i], n[(i + 1) % 3]);
-    ClackSim *sim = tc_start(nl, 5, CLACK_INIT_RANDOM);
+    ClackSim *sim = tc_start_unit(nl, 5);
     CHECK(!clack_sim_settle(sim, 1000));
 
     /* It really toggles: with unit delays, period = 2 x 3 ticks. */
@@ -281,7 +310,7 @@ static void test_x_input_gives_x_output(void)
     ClackNode a = tc_input(nl, "A"), y = clack_netlist_add_node(nl, "Y");
     tc_cmos_inv(nl, a, y);
     ClackSim *sim = tc_start(nl, 1, CLACK_INIT_X);
-    CHECK(clack_sim_settle(sim, 100));
+    CHECK(clack_sim_settle(sim, TC_LONG));
     CHECK_INT_EQ(V(sim, a), CLACK_X);
     CHECK_INT_EQ(V(sim, y), CLACK_X);
     tc_set(sim, a, CLACK_IN_0);
@@ -323,7 +352,7 @@ static void test_fight_and_ratio(void)
         clack_netlist_add_resistor(nl, CLACK_VDD, y, cases[i].r1);
         clack_netlist_add_resistor(nl, y, CLACK_GND, cases[i].r0);
         ClackSim *sim = tc_start(nl, 1, CLACK_INIT_RANDOM);
-        CHECK(clack_sim_settle(sim, 100));
+        CHECK(clack_sim_settle(sim, TC_LONG));
         CHECK_INT_EQ(V(sim, y), cases[i].expect);
         CHECK(has_diag(sim, CLACK_DIAG_FIGHT, y) == (cases[i].expect == CLACK_X));
         clack_sim_free(sim);
@@ -396,19 +425,22 @@ static void test_sr_latch(void)
 
 static void test_latch_wakes_up_in_an_arbitrary_state(void)
 {
-    /* With S = R = 0 at power-on, a latch must settle into one of its two
-     * states (never oscillate), and which one depends on the seed. */
+    /* Unit timing: with S = R = 0 at power-on, a latch must settle into one
+     * of its two states (never oscillate), and which one depends on the
+     * seed. */
     int seen_q0 = 0, seen_q1 = 0;
     for (uint64_t seed = 1; seed <= 32; seed++) {
         SrLatch l = sr_latch();
         ClackSimParams p;
         clack_sim_params_default(&p);
         p.seed = seed;
+        p.timing = CLACK_TIMING_UNIT;
+        p.init = CLACK_INIT_RANDOM;
         ClackSim *sim = clack_sim_new(l.nl, &p);
         clack_sim_set_input(sim, l.s, CLACK_IN_0);
         clack_sim_set_input(sim, l.r, CLACK_IN_0);
         clack_sim_power(sim, true);
-        CHECK(clack_sim_settle(sim, 100));
+        CHECK(clack_sim_settle(sim, TC_LONG));
         ClackValue q = V(sim, l.q), qb = V(sim, l.qb);
         CHECK((q == CLACK_0 && qb == CLACK_1) || (q == CLACK_1 && qb == CLACK_0));
         seen_q0 += q == CLACK_0;
@@ -428,9 +460,11 @@ static void test_same_seed_same_state(void)
         ClackSimParams p;
         clack_sim_params_default(&p);
         p.seed = 12345;
+        p.timing = CLACK_TIMING_UNIT;
+        p.init = CLACK_INIT_RANDOM;
         ClackSim *sim = clack_sim_new(l.nl, &p);
         clack_sim_power(sim, true);
-        CHECK(clack_sim_settle(sim, 100));
+        CHECK(clack_sim_settle(sim, TC_LONG));
         if (run == 0)
             first = V(sim, l.q);
         else
@@ -450,7 +484,7 @@ static void test_strict_mode_latch_stays_x_until_set(void)
     clack_sim_set_input(sim, l.s, CLACK_IN_0);
     clack_sim_set_input(sim, l.r, CLACK_IN_0);
     clack_sim_power(sim, true);
-    CHECK(clack_sim_settle(sim, 100));
+    CHECK(clack_sim_settle(sim, TC_LONG));
     CHECK_INT_EQ(V(sim, l.q), CLACK_X);
     tc_set(sim, l.s, CLACK_IN_1);
     CHECK_INT_EQ(V(sim, l.q), CLACK_1);
@@ -546,7 +580,7 @@ static void test_power_cycle(void)
     /* Inputs can be set while off and take effect at power-on. */
     CHECK(clack_sim_set_input(sim, l.s, CLACK_IN_1));
     clack_sim_power(sim, true);
-    CHECK(clack_sim_settle(sim, 100));
+    CHECK(clack_sim_settle(sim, TC_LONG));
     CHECK_INT_EQ(V(sim, l.q), CLACK_1);
     CHECK_INT_EQ(V(sim, CLACK_VDD), CLACK_1);
     clack_sim_free(sim);
@@ -580,6 +614,7 @@ void suite_switch(void)
     RUN_TEST(test_gate_truth_tables);
     RUN_TEST(test_triode_inverter);
     RUN_TEST(test_diode_blocks_reverse);
+    RUN_TEST(test_two_level_diode_logic);
     RUN_TEST(test_unit_delay_chain);
     RUN_TEST(test_inertial_delay_swallows_short_pulse);
     RUN_TEST(test_ring_oscillator_never_settles);

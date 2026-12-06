@@ -57,7 +57,7 @@ static void test_relay_timing_unit(void)
     uint32_t k = tc_relay(nl, a);
     clack_netlist_add_relay_pole(nl, k, CLACK_VDD, y, CLACK_NONE);
     clack_netlist_add_resistor(nl, y, CLACK_GND, CLACK_R_MEDIUM);
-    ClackSim *sim = tc_start(nl, 1, CLACK_INIT_RANDOM);
+    ClackSim *sim = tc_start_unit(nl, 1);
     tc_set(sim, a, CLACK_IN_0);
 
     uint64_t t0 = clack_sim_time(sim);
@@ -111,7 +111,7 @@ static void test_self_holding_relay(void)
     clack_sim_power(sim, false);
     CHECK(!clack_sim_relay_pulled_in(sim, k));
     clack_sim_power(sim, true);
-    CHECK(clack_sim_settle(sim, 100));
+    CHECK(clack_sim_settle(sim, TC_LONG));
     CHECK(!clack_sim_relay_pulled_in(sim, k));
     clack_sim_free(sim);
     clack_netlist_free(nl);
@@ -208,12 +208,13 @@ static void test_hold_resistor_hysteresis(void)
 
 static void test_buzzer_oscillates(void)
 {
-    /* A relay that cuts off its own coil through its NC contact: a buzzer. */
+    /* A relay that cuts off its own coil through its NC contact: a buzzer.
+     * Unit timing here; the physical period is tested in suite_timing. */
     ClackNetlist *nl = clack_netlist_new();
     ClackNode coil = clack_netlist_add_node(nl, "coil");
     uint32_t k = tc_relay(nl, coil);
     clack_netlist_add_relay_pole(nl, k, CLACK_VDD, CLACK_NONE, coil);
-    ClackSim *sim = tc_start(nl, 1, CLACK_INIT_RANDOM);
+    ClackSim *sim = tc_start_unit(nl, 1);
     CHECK(!clack_sim_settle(sim, 1000));
 
     int moves = 0;
@@ -230,19 +231,29 @@ static void test_buzzer_oscillates(void)
 
 static void test_contact_shorting_the_supply(void)
 {
-    /* A contact straight from VDD to GND: reported as a short when it closes. */
-    ClackNetlist *nl = clack_netlist_new();
-    ClackNode a = tc_input(nl, "A");
-    uint32_t k = tc_relay(nl, a);
-    clack_netlist_add_relay_pole(nl, k, CLACK_VDD, CLACK_GND, CLACK_NONE);
-    ClackSim *sim = tc_start(nl, 1, CLACK_INIT_RANDOM);
-    tc_set(sim, a, CLACK_IN_0);
-    CHECK_INT_EQ(clack_sim_diag_count(sim), 0);
-    tc_set(sim, a, CLACK_IN_1);
-    CHECK_INT_EQ(clack_sim_diag_count(sim), 1);
-    CHECK_INT_EQ(clack_sim_diag(sim, 0)->kind, CLACK_DIAG_SHORT_ELEMENT);
-    clack_sim_free(sim);
-    clack_netlist_free(nl);
+    /* A contact straight from VDD to GND: reported as a short when it closes.
+     * With contact bounce it closes several times, and each is a new short. */
+    for (int bounce = 0; bounce <= 1; bounce++) {
+        ClackNetlist *nl = clack_netlist_new();
+        ClackNode a = tc_input(nl, "A");
+        uint32_t k = tc_relay(nl, a);
+        clack_netlist_add_relay_pole(nl, k, CLACK_VDD, CLACK_GND, CLACK_NONE);
+        ClackSimParams p;
+        clack_sim_params_default(&p);
+        p.contact_bounce = bounce;
+        ClackSim *sim = tc_start_params(nl, &p);
+        tc_set(sim, a, CLACK_IN_0);
+        CHECK_INT_EQ(clack_sim_diag_count(sim), 0);
+        tc_set(sim, a, CLACK_IN_1);
+        if (bounce)
+            CHECK(clack_sim_diag_count(sim) >= 3);
+        else
+            CHECK_INT_EQ(clack_sim_diag_count(sim), 1);
+        for (uint32_t i = 0; i < clack_sim_diag_count(sim); i++)
+            CHECK_INT_EQ(clack_sim_diag(sim, i)->kind, CLACK_DIAG_SHORT_ELEMENT);
+        clack_sim_free(sim);
+        clack_netlist_free(nl);
+    }
 }
 
 static void test_lamp_across_supply(void)
@@ -250,7 +261,7 @@ static void test_lamp_across_supply(void)
     ClackNetlist *nl = clack_netlist_new();
     uint32_t lamp = clack_netlist_add_lamp(nl, CLACK_VDD, CLACK_GND);
     ClackSim *sim = tc_start(nl, 1, CLACK_INIT_RANDOM);
-    CHECK(clack_sim_settle(sim, 10));
+    CHECK(clack_sim_settle(sim, TC_LONG));
     CHECK(clack_sim_lamp_lit(sim, lamp));
     clack_sim_power(sim, false);
     CHECK(!clack_sim_lamp_lit(sim, lamp));

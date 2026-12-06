@@ -11,7 +11,7 @@
  *   ClackSim *sim = clack_sim_new(netlist, NULL);   // default parameters
  *   clack_sim_power(sim, true);
  *   clack_sim_set_input(sim, a, CLACK_IN_1);
- *   clack_sim_settle(sim, 1000);
+ *   clack_sim_settle(sim, 1000000000);   // up to 1 ms of simulated time
  *   clack_sim_value(sim, y);
  *
  * The netlist must stay alive, unchanged, for as long as the simulator.
@@ -33,19 +33,32 @@ typedef enum { CLACK_IN_Z = 0, CLACK_IN_0, CLACK_IN_1 } ClackInput;
 
 /* Node values at power-on (design.md §5.6). */
 typedef enum {
-    CLACK_INIT_RANDOM, /* like real hardware: latches wake up in an arbitrary state */
+    CLACK_INIT_ZERO,   /* physical: every node starts at 0 V as the supply ramps up */
+    CLACK_INIT_RANDOM, /* arbitrary values (used with unit timing) */
     CLACK_INIT_X,      /* strict, for debugging: everything starts unknown */
 } ClackInitMode;
 
+/* Timing models (design.md §5.5). */
+typedef enum {
+    CLACK_TIMING_PHYSICAL, /* RC delays from resistance, capacitance and wire length */
+    CLACK_TIMING_UNIT,     /* every change takes exactly one tick, relays too */
+} ClackTiming;
+
 /*
- * Electrical constants. In the game these come from the era data files; the
- * defaults (clack_sim_params_default) are reasonable all-round values.
+ * Electrical and mechanical constants. In the game these come from the era
+ * data files; the defaults (clack_sim_params_default) are reasonable
+ * all-round values.
+ *
+ * Units: resistance in milliohms, capacitance in attofarads (aF, 10^-18 F),
+ * length in nanometres, time in ticks (picoseconds), ratios in thousandths.
  */
 typedef struct {
-    uint64_t seed;      /* for power-on values and every other random choice */
+    uint64_t seed;          /* everything random during a run (bounce, jitter, init) */
+    uint64_t hardware_seed; /* this machine's manufacturing variation */
     ClackInitMode init;
+    ClackTiming timing;
 
-    /* On-resistances (milliohms). MOS values are for width 1. */
+    /* On-resistances. MOS values are for width 1. */
     ClackOhms r_nmos, r_pmos, r_diode, r_triode, r_contact;
     ClackOhms r_coil, r_lamp; /* loads */
 
@@ -57,6 +70,30 @@ typedef struct {
     /* Load thresholds, in thousandths of the supply voltage (§5.4). A relay
      * pulls in at coil_pull and drops out below coil_hold. */
     uint32_t coil_pull, coil_hold, lamp_on;
+
+    /* Capacitances (aF): per unit of MOS width on a gate and on a source or
+     * drain, per triode grid, per node, and per micrometre of wire. */
+    uint64_t c_gate, c_diff, c_grid, c_node, c_wire_per_um;
+    /* Signal propagation along wires, in femtoseconds per micrometre. */
+    uint64_t t_wire_fs_per_um;
+    /* delay = k * R * C (Elmore-style); k in thousandths. */
+    uint32_t k_milli;
+
+    /* Manufacturing variation, in thousandths: fixed per machine (mismatch)
+     * and redrawn at each power-on (jitter). Applies to resistances and
+     * relay timings. */
+    uint32_t mismatch_milli, jitter_milli;
+
+    /* Relay mechanics (ticks): pull-in and drop-out times from the coil
+     * changing to the armature arriving, the part of that spent in transit
+     * (both contact sets open: break before make), and contact bounce. */
+    uint64_t relay_pull_in, relay_drop_out, relay_transit, bounce_time;
+    bool contact_bounce;
+
+    /* Diode level drop (§5.2): at most max_drops diodes on a winning path;
+     * more and the signal is too weak (X). */
+    bool diode_drop;
+    uint32_t max_drops;
 } ClackSimParams;
 
 void clack_sim_params_default(ClackSimParams *p);
@@ -69,9 +106,10 @@ ClackSim *clack_sim_new(const ClackNetlist *nl, const ClackSimParams *params);
 void clack_sim_free(ClackSim *sim);
 
 /*
- * The board's power switch. There is no reset (§5.6): switching on gives every
- * node a random value (or X) and lets the circuit settle from there; switching
- * off makes every node unpowered and drops out every relay.
+ * The board's power switch. There is no reset (§5.6): switching on starts every
+ * node at 0 V (or random, or X: see ClackInitMode) and lets the circuit settle
+ * from there; switching off makes every node unpowered and drops out every
+ * relay.
  */
 void clack_sim_power(ClackSim *sim, bool on);
 bool clack_sim_powered(const ClackSim *sim);
@@ -97,7 +135,8 @@ bool clack_sim_settle(ClackSim *sim, uint64_t max_ticks);
 /* A node's current value; X while the power is off. */
 ClackValue clack_sim_value(const ClackSim *sim, ClackNode node);
 
-/* True if the relay's armature is pulled in (NO contacts closed). */
+/* True if the relay's armature is pulled in (it is neither at rest nor in
+ * transit). Its NO contacts are closed, unless bouncing. */
 bool clack_sim_relay_pulled_in(const ClackSim *sim, uint32_t relay);
 /* True if the relay's coil is currently energised (the armature follows). */
 bool clack_sim_coil_energised(const ClackSim *sim, uint32_t relay);
@@ -114,7 +153,8 @@ typedef enum {
     CLACK_DIAG_SHORT,         /* index = node with strong paths to both 1 and 0 */
     CLACK_DIAG_SHORT_ELEMENT, /* index = element joining a 1 and a 0 directly */
     CLACK_DIAG_FIGHT,         /* index = node driven to 1 and 0 with similar strength */
-    CLACK_DIAG_LOAD_UNCERTAIN /* index = load whose state depends on an X */
+    CLACK_DIAG_LOAD_UNCERTAIN, /* index = load whose state depends on an X */
+    CLACK_DIAG_WEAK            /* index = node reached only through too many diodes */
 } ClackDiagKind;
 
 typedef struct {

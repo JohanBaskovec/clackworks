@@ -33,6 +33,22 @@
  *    best paths to 1 and to 0. A load shunted by a contact therefore sees no
  *    voltage and releases, and two identical coils in series each get half.
  *
+ * 6. Diode level drop: each diode on the winning path costs a level drop;
+ *    with more than max_drops the signal is too weak and the node is X.
+ *    Real diode logic needs an amplifier every few levels, and so does the
+ *    game's. Transistors and triodes restore the level: their output paths
+ *    start afresh from a rail.
+ *
+ *    A signal can't enter a one-way element from a node the opposite value
+ *    clearly holds (by ratio_min): a diode's anode pulled hard to 0 passes
+ *    no 1 to its cathode, whatever path the 1 could take to the anode. The
+ *    search is repeated with that blocking until the values stop changing
+ *    (only in groups that have one-way elements; two-way elements carry
+ *    the opposite value along too, so the ratio rule already covers them).
+ *
+ * 7. Each node that changes is scheduled after its delay, k * R * C, where R
+ *    is the resistance of the path that drives the change.
+ *
  * Groups are usually small, so this is cheap; all scratch memory is
  * allocated once when the simulator is created.
  */
@@ -65,9 +81,11 @@ static uint8_t conduction(const ClackSim *s, uint32_t e)
         return v == CLACK_0 ? COND_ON : v == CLACK_1 ? COND_OFF : COND_MAYBE;
     }
     case EL_CONTACT_NO:
-        return s->armature[el->ctrl] ? COND_ON : COND_OFF;
+        return s->armature[el->ctrl] == ARM_PULLED && !s->bounce_open[el->ctrl] ? COND_ON
+                                                                                : COND_OFF;
     case EL_CONTACT_NC:
-        return s->armature[el->ctrl] ? COND_OFF : COND_ON;
+        return s->armature[el->ctrl] == ARM_REST && !s->bounce_open[el->ctrl] ? COND_ON
+                                                                              : COND_OFF;
     default: /* resistors, diodes and loads always conduct */
         return COND_ON;
     }
@@ -129,11 +147,14 @@ static int32_t terminal(const ClackSim *s, ClackNode n)
 static void build_edges(ClackSim *s)
 {
     s->n_edges = s->g_e;
+    s->g_oneway = false;
     for (uint32_t i = 0; i < s->g_e; i++) {
         uint32_t e = s->g_elems[i];
         const Element *el = &s->nl->elems[e];
         s->edges[i] = (GroupEdge){terminal(s, el->a), terminal(s, el->b), s->res[e],
-                                  clack_elem_is_oneway(el->kind), s->g_cond[i] == COND_ON, e};
+                                  clack_elem_is_oneway(el->kind), s->g_cond[i] == COND_ON,
+                                  el->kind == EL_DIODE && s->p.diode_drop, e};
+        s->g_oneway |= s->edges[i].oneway;
     }
 
     /* Adjacency between the group's own nodes (sources are handled when
@@ -210,21 +231,35 @@ static bool passes(const GroupEdge *g, bool from_a, bool one)
     return one ? from_a : !from_a;
 }
 
-static void relax(ClackSim *s, ClackOhms *dist, int32_t node, ClackOhms d)
+/* Relaxes a node: a lower resistance wins; at equal resistance, fewer diodes. */
+static void relax(ClackSim *s, ClackOhms *dist, uint16_t *drops, int32_t node, ClackOhms d,
+                  uint16_t k)
 {
-    if (d < dist[node]) {
+    if (d < dist[node] || (d == dist[node] && k < drops[node])) {
         dist[node] = d;
+        drops[node] = k;
         heap_push(s, d, (uint32_t)node);
     }
 }
 
-/* Fills dist[] with each local node's lowest resistance to a 1-source (one)
- * or a 0-source (!one), using only definite edges unless `possible`. */
-static void shortest_paths(ClackSim *s, bool possible, bool one, ClackOhms *dist)
+static uint16_t add_drop(uint16_t k, const GroupEdge *g)
 {
+    return g->diode && k < UINT16_MAX ? (uint16_t)(k + 1) : k;
+}
+
+/* Fills dist[] with each local node's lowest resistance to a 1-source (one)
+ * or a 0-source (!one), and drops[] with the diodes on that path, using only
+ * definite edges unless `possible`. With `block`, the signal doesn't enter a
+ * one-way element from a node whose value there is the opposite one. */
+static void shortest_paths(ClackSim *s, bool possible, bool one, ClackOhms *dist, uint16_t *drops,
+                           const uint8_t *block)
+{
+    uint8_t opposite = one ? CLACK_0 : CLACK_1;
     int32_t src = one ? T_SRC1 : T_SRC0;
-    for (uint32_t i = 0; i < s->g_n; i++)
+    for (uint32_t i = 0; i < s->g_n; i++) {
         dist[i] = R_INF;
+        drops[i] = UINT16_MAX;
+    }
     s->heap_len = 0;
 
     for (uint32_t i = 0; i < s->n_edges; i++) {
@@ -232,9 +267,9 @@ static void shortest_paths(ClackSim *s, bool possible, bool one, ClackOhms *dist
         if (!possible && !g->definite)
             continue;
         if (g->ta == src && g->tb >= 0 && passes(g, true, one))
-            relax(s, dist, g->tb, g->r);
+            relax(s, dist, drops, g->tb, g->r, add_drop(0, g));
         if (g->tb == src && g->ta >= 0 && passes(g, false, one))
-            relax(s, dist, g->ta, g->r);
+            relax(s, dist, drops, g->ta, g->r, add_drop(0, g));
     }
 
     while (s->heap_len > 0) {
@@ -242,15 +277,18 @@ static void shortest_paths(ClackSim *s, bool possible, bool one, ClackOhms *dist
         if (it.dist != dist[it.node])
             continue; /* a better path was found after this was queued */
         int32_t u = (int32_t)it.node;
+        bool blocked = block && block[u] == opposite;
         for (uint32_t j = s->adj_start[u]; j < s->adj_start[u + 1]; j++) {
             const GroupEdge *g = &s->edges[s->adj[j]];
             if (!possible && !g->definite)
                 continue;
+            if (blocked && g->oneway)
+                continue;
             if (g->ta == u) {
                 if (passes(g, true, one))
-                    relax(s, dist, g->tb, r_add(it.dist, g->r));
+                    relax(s, dist, drops, g->tb, r_add(it.dist, g->r), add_drop(drops[u], g));
             } else if (passes(g, false, one)) {
-                relax(s, dist, g->ta, r_add(it.dist, g->r));
+                relax(s, dist, drops, g->ta, r_add(it.dist, g->r), add_drop(drops[u], g));
             }
         }
     }
@@ -259,24 +297,34 @@ static void shortest_paths(ClackSim *s, bool possible, bool one, ClackOhms *dist
 /* ------------------------------------------------------------------------ */
 /* 3. Node values                                                            */
 
-static uint8_t decide(const ClackSim *s, ClackOhms r1, ClackOhms r0, uint8_t *flags)
+/* A node's value from its best paths to 1 and 0 (resistance r, diodes k). */
+static uint8_t decide(const ClackSim *s, ClackOhms r1, uint16_t k1, ClackOhms r0, uint16_t k0,
+                      uint8_t *flags)
 {
+    uint8_t v;
+    uint16_t k;
     if (r1 == R_INF && r0 == R_INF)
         return V_UNDRIVEN;
-    if (r0 == R_INF)
-        return CLACK_1;
-    if (r1 == R_INF)
-        return CLACK_0;
-    if (r1 < s->p.r_short && r0 < s->p.r_short) {
+    if (r0 == R_INF) {
+        v = CLACK_1, k = k1;
+    } else if (r1 == R_INF) {
+        v = CLACK_0, k = k0;
+    } else if (r1 < s->p.r_short && r0 < s->p.r_short) {
         *flags |= NODE_SHORT;
         return CLACK_X;
+    } else if (r0 <= r1 / s->p.ratio_min) { /* r0 * ratio <= r1, without overflow */
+        v = CLACK_0, k = k0;
+    } else if (r1 <= r0 / s->p.ratio_min) {
+        v = CLACK_1, k = k1;
+    } else {
+        *flags |= NODE_FIGHT;
+        return CLACK_X;
     }
-    if (r0 <= r1 / s->p.ratio_min) /* r0 * ratio <= r1, without overflow */
-        return CLACK_0;
-    if (r1 <= r0 / s->p.ratio_min)
-        return CLACK_1;
-    *flags |= NODE_FIGHT;
-    return CLACK_X;
+    if (s->p.diode_drop && k > s->p.max_drops) {
+        *flags |= NODE_WEAK;
+        return CLACK_X;
+    }
+    return v;
 }
 
 static uint32_t uf_find(uint32_t *uf, uint32_t i)
@@ -387,30 +435,54 @@ static void update_load(ClackSim *s, uint32_t load, bool next_definite, bool nex
         clack_sim_set_load(s, load, next_definite);
 }
 
+/* Shortest paths and values for the definite or possible edges, repeating
+ * with one-way blocking until the values settle (step 6). */
+static void solve(ClackSim *s, bool possible, ClackOhms *d1, uint16_t *k1, ClackOhms *d0,
+                  uint16_t *k0, uint8_t *val)
+{
+    uint32_t k = s->g_n;
+    const uint8_t *block = NULL;
+    /* Usually two passes do it; the bound guards against a cycle. */
+    for (int pass = 0; pass < 8; pass++) {
+        shortest_paths(s, possible, true, d1, k1, block);
+        shortest_paths(s, possible, false, d0, k0, block);
+        bool changed = false;
+        for (uint32_t i = 0; i < k; i++) {
+            uint8_t unused = 0;
+            uint8_t v = decide(s, d1[i], k1[i], d0[i], k0[i], &unused);
+            changed |= block && v != block[i];
+            val[i] = v;
+        }
+        if (!s->g_oneway || (block && !changed))
+            return;
+        memcpy(s->val_prev, val, k);
+        block = s->val_prev;
+    }
+}
+
 /* ------------------------------------------------------------------------ */
 /* Putting it together                                                       */
 
 static void resolve_group(ClackSim *s, bool settle)
 {
     build_edges(s);
-    shortest_paths(s, false, true, s->d1d);
-    shortest_paths(s, false, false, s->d0d);
-    shortest_paths(s, true, true, s->d1p);
-    shortest_paths(s, true, false, s->d0p);
+    solve(s, false, s->d1d, s->k1d, s->d0d, s->k0d, s->val_d);
+    solve(s, true, s->d1p, s->k1p, s->d0p, s->k0p, s->val_p);
 
     uint32_t k = s->g_n;
     for (uint32_t i = 0; i < k; i++) {
         ClackNode n = s->g_nodes[i];
-        uint8_t flags = 0, unused = 0;
-        s->val_d[i] = decide(s, s->d1d[i], s->d0d[i], &flags);
-        s->val_p[i] = decide(s, s->d1p[i], s->d0p[i], &unused);
+        uint8_t flags = 0;
+        (void)decide(s, s->d1d[i], s->k1d[i], s->d0d[i], s->k0d[i], &flags);
 
-        /* Log a short or fight when it starts. */
+        /* Log a short, fight or weak signal when it starts. */
         uint8_t started = flags & (uint8_t)~s->flags[n];
         if (started & NODE_SHORT)
             clack_sim_diag_add(s, CLACK_DIAG_SHORT, n);
         if (started & NODE_FIGHT)
             clack_sim_diag_add(s, CLACK_DIAG_FIGHT, n);
+        if (started & NODE_WEAK)
+            clack_sim_diag_add(s, CLACK_DIAG_WEAK, n);
         s->flags[n] = flags;
     }
     share_charge(s, false, s->val_d);
@@ -430,12 +502,26 @@ static void resolve_group(ClackSim *s, bool settle)
         update_load(s, load, nd, np);
     }
 
+    /* Charge moving between undriven nodes goes through the group's slowest
+     * element. */
+    ClackOhms r_charge = 0;
+    for (uint32_t i = 0; i < s->n_edges; i++)
+        if (s->edges[i].r > r_charge)
+            r_charge = s->edges[i].r;
+
     for (uint32_t i = 0; i < k; i++) {
+        ClackNode n = s->g_nodes[i];
         uint8_t v = s->val_d[i] == s->val_p[i] ? s->val_d[i] : (uint8_t)CLACK_X;
-        if (settle)
-            clack_sim_set_node_now(s, s->g_nodes[i], v);
-        else
-            clack_sim_schedule_node(s, s->g_nodes[i], v);
+        if (settle) {
+            clack_sim_set_node_now(s, n, v);
+            continue;
+        }
+        /* The path that drives the change sets its speed. */
+        ClackOhms r1 = s->d1d[i], r0 = s->d0d[i];
+        ClackOhms r = v == CLACK_1 ? r1 : v == CLACK_0 ? r0 : (r1 < r0 ? r1 : r0);
+        if (r == R_INF)
+            r = r_charge;
+        clack_sim_schedule_node(s, n, v, clack_sim_node_delay(s, n, r));
     }
 }
 

@@ -52,6 +52,11 @@ ClackNode clack_netlist_add_node(ClackNetlist *nl, const char *name);
 uint32_t clack_netlist_node_count(const ClackNetlist *nl);
 const char *clack_netlist_node_name(const ClackNetlist *nl, ClackNode node);
 
+/* Physical length of a node's wiring in nanometres (default 0). Long wires
+ * add capacitance and propagation time (design.md §5.5). Elaboration (M3)
+ * will compute it from the layout. */
+bool clack_netlist_set_length(ClackNetlist *nl, ClackNode node, uint64_t nm);
+
 /*
  * Marks a node as an input: something outside the circuit (a test bench, and
  * later a device or a higher-tier region) can drive it to 0 or 1 or release

@@ -49,6 +49,7 @@ struct ClackNetlist {
     uint32_t node_count, node_cap;
     char **node_names;  /* NULL entries for unnamed nodes */
     uint8_t *is_input;
+    uint64_t *length_nm;
 
     Element *elems;
     uint32_t elem_count, elem_cap;

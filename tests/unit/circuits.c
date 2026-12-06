@@ -44,14 +44,10 @@ uint32_t tc_relay(ClackNetlist *nl, ClackNode coil)
     return clack_netlist_add_relay(nl, coil, CLACK_GND);
 }
 
-ClackSim *tc_start(const ClackNetlist *nl, uint64_t seed, ClackInitMode init)
+ClackSim *tc_start_params(const ClackNetlist *nl, const ClackSimParams *p)
 {
     CHECK(clack_netlist_error(nl) == NULL);
-    ClackSimParams p;
-    clack_sim_params_default(&p);
-    p.seed = seed;
-    p.init = init;
-    ClackSim *sim = clack_sim_new(nl, &p);
+    ClackSim *sim = clack_sim_new(nl, p);
     CHECK(sim != NULL);
     if (!sim)
         return NULL;
@@ -59,8 +55,27 @@ ClackSim *tc_start(const ClackNetlist *nl, uint64_t seed, ClackInitMode init)
     return sim;
 }
 
+ClackSim *tc_start(const ClackNetlist *nl, uint64_t seed, ClackInitMode init)
+{
+    ClackSimParams p;
+    clack_sim_params_default(&p);
+    p.seed = seed;
+    p.init = init;
+    return tc_start_params(nl, &p);
+}
+
+ClackSim *tc_start_unit(const ClackNetlist *nl, uint64_t seed)
+{
+    ClackSimParams p;
+    clack_sim_params_default(&p);
+    p.seed = seed;
+    p.init = CLACK_INIT_RANDOM;
+    p.timing = CLACK_TIMING_UNIT;
+    return tc_start_params(nl, &p);
+}
+
 void tc_set(ClackSim *sim, ClackNode n, ClackInput level)
 {
     CHECK(clack_sim_set_input(sim, n, level));
-    CHECK(clack_sim_settle(sim, 1000));
+    CHECK(clack_sim_settle(sim, TC_LONG));
 }

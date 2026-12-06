@@ -7,5 +7,6 @@ void suite_eventq(void);
 void suite_jsonl(void);
 void suite_relay(void);
 void suite_switch(void);
+void suite_timing(void);
 
 #endif

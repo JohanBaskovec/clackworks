@@ -11,13 +11,21 @@
 #include "sim.h"
 
 /* Event kinds. */
-enum { EV_NODE = 1, EV_ARMATURE = 2 };
+enum {
+    EV_NODE = 1,   /* a node takes a new value */
+    EV_ARM_DEPART, /* a relay armature leaves its position (value = destination) */
+    EV_ARM_ARRIVE, /* ...and arrives (value = destination) */
+    EV_BOUNCE,     /* the contacts just closed bounce (value = 1 open, 0 closed) */
+};
+
+/* Relay armature positions. */
+enum { ARM_REST = 0, ARM_PULLED = 1, ARM_MOVING = 2 };
 
 /* How an element conducts at the moment. MAYBE: its control input is X. */
 enum { COND_OFF = 0, COND_ON = 1, COND_MAYBE = 2 };
 
 /* Per-node flags, so each diagnostic is logged once when it starts. */
-enum { NODE_SHORT = 1, NODE_FIGHT = 2 };
+enum { NODE_SHORT = 1, NODE_FIGHT = 2, NODE_WEAK = 4 };
 
 /* Resistances are clamped here so sums and products can't overflow. */
 #define R_INF UINT64_MAX
@@ -32,6 +40,7 @@ typedef struct {
     ClackOhms r;
     uint8_t oneway;   /* conducts only from ta (anode) to tb (cathode) */
     uint8_t definite; /* conducts for sure (not just maybe) */
+    uint8_t diode;    /* costs a level drop */
     uint32_t elem;
 } GroupEdge;
 
@@ -47,6 +56,7 @@ struct ClackSim {
 
     bool powered;
     bool failed;
+    bool settle_at_power_on; /* delays are symmetric: settle in random order */
     uint64_t now;
     ClackRng rng;
     ClackEventQueue q;
@@ -58,12 +68,13 @@ struct ClackSim {
     uint32_t *gen;          /* bumped whenever the scheduled change is replaced */
     uint8_t *input;         /* ClackInput, for input nodes */
     uint8_t *flags;         /* NODE_* */
-    uint32_t *cap;          /* capacitance, for charge sharing */
+    uint64_t *cap;          /* capacitance (aF): for delays and charge sharing */
     uint32_t *node_stamp;   /* == round when already in a group this round */
     uint32_t *local;        /* index within the current group */
 
     /* Per element. */
-    ClackOhms *res;
+    ClackOhms *res_base; /* nominal resistance with this machine's mismatch */
+    ClackOhms *res;      /* ...and this power-on's jitter: the one used */
     uint8_t *dirty;    /* needs its groups recomputed */
     uint8_t *in_work;  /* is in the worklist */
     uint8_t *elem_short;
@@ -77,10 +88,15 @@ struct ClackSim {
     /* Per load and per relay. */
     uint8_t *load_on;
     uint8_t *load_uncertain;
-    uint8_t *armature; /* 1 = pulled in */
-    uint8_t *arm_pending;
-    uint8_t *arm_pending_value;
+    uint8_t *armature;   /* ARM_* */
+    uint8_t *arm_dest;   /* destination while moving */
+    uint8_t *arm_pending; /* a departure is scheduled... */
+    uint8_t *arm_pending_value; /* ...towards this position */
+    uint8_t *bounce_open; /* the contacts that just closed are bouncing open */
     uint32_t *arm_gen;
+    uint32_t *bounce_gen; /* separate, so rescheduling a move doesn't cut a bounce short */
+    uint64_t *pull_base, *drop_base; /* per relay, nominal with mismatch */
+    uint64_t *pull_in, *drop_out;    /* ...and this power-on's jitter */
 
     /* Elements waiting to have their groups recomputed. */
     uint32_t *work;
@@ -95,11 +111,14 @@ struct ClackSim {
     uint32_t n_edges;
     uint32_t *adj_start, *adj;
     ClackOhms *d1d, *d0d, *d1p, *d0p; /* distances to 1 and 0, definite / possible */
+    uint16_t *k1d, *k0d, *k1p, *k0p;  /* diodes on those paths (level drops) */
     HeapItem *heap;
     uint32_t heap_len, heap_cap;
     uint32_t *uf;
     uint64_t *cs0, *cs1, *csx; /* charge sharing: capacitance holding 0, 1, X */
     uint8_t *val_d, *val_p;
+    uint8_t *val_prev; /* the previous pass's values, for blocking */
+    bool g_oneway;     /* the group has one-way elements */
 
     ClackDiag *diags;
     uint32_t diag_len, diag_cap;
@@ -107,7 +126,8 @@ struct ClackSim {
 
 /* sim.c */
 void clack_sim_mark_dirty(ClackSim *s, uint32_t elem);
-void clack_sim_schedule_node(ClackSim *s, ClackNode n, uint8_t value);
+void clack_sim_schedule_node(ClackSim *s, ClackNode n, uint8_t value, uint64_t delay);
+uint64_t clack_sim_node_delay(const ClackSim *s, ClackNode n, ClackOhms r_path);
 void clack_sim_set_node_now(ClackSim *s, ClackNode n, uint8_t value);
 void clack_sim_set_load(ClackSim *s, uint32_t load, bool on);
 void clack_sim_diag_add(ClackSim *s, ClackDiagKind kind, uint32_t index);
