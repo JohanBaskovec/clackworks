@@ -10,16 +10,17 @@ An AI agent (Claude) can connect to the game and play it through a text protocol
 
 ## 1. Goals and principles
 
+- **Audience: programmers and engineering students.** Players are assumed to know Boolean logic, binary numbers and basic programming. Briefs don't explain what AND means or why bits matter; they explain the hardware and the history: what a relay contact or a triode actually does, how memory can be made from *this* technology, how people of the time approached a problem.
 - **Full freedom.** The player designs everything from the era's basic parts upward, including the instruction set architecture (ISA). Nothing above the basic parts is imposed by the game. The only native parts are basic components (relays, tubes, diodes, transistors…), things that bridge to the real world (power, clock, I/O devices), and one explicit convenience: scaled copies of the player's own memory designs (§7).
 - **Only parts, wires and devices.** The game is a circuit simulator with I/O devices the player writes drivers for. It has no assembler, compiler, loader or debugger, and knows nothing about the player's ISA. All software is entered as raw machine code through circuits the player builds, or produced by tools the player writes for their own computer (§9). Tools that help with *circuits* (timing analysis, waveform viewer, test benches) are allowed.
 - **History as progression.** The main mode is a **career**: an incremental game where you sell calculations, and better machines earn more (§2.5). It moves through eras, each with the parts, memory technologies and devices of its time (§2). Older parts remain usable forever. An era mode lets you build freely in any era.
 - **Building beats waiting.** Unlike most incremental games, the big jumps come from designing a better machine, not from waiting. Your current machine earns while you design the next one.
 - **Learning is free.** Designing and simulating on the drawing board never costs money; only building the real machine that takes paid work does.
-- **Teach ideas, never solutions.** Milestone briefs explain the concepts a goal needs (binary numbers, carries, feedback, timing) and device datasheets explain the hardware, but the game never shows a schematic or a solution (§2.2).
+- **Teach ideas, never solutions.** Milestone briefs explain the concepts a goal needs (binary numbers, carries, feedback, timing) and device datasheets explain the hardware, but the game never shows a schematic or a solution (§2.2). Reference designs exist in the repository for testing (§3), but the game only loads them in a debug mode.
 - **Physically grounded.** Timing comes from simple physical models: relay mechanics, drive strength, load capacitance, wire length. Contact bounce, glitches, races, short circuits and slow clock wires behave the way they do in real hardware.
 - **Fast enough to play on.** A player-built 8-bit CPU should drive a small display interactively. This is achieved by automatically compiling the player's circuits to faster representations (§6), never by substituting hand-written models of "what the chip should do".
 - **Text all the way down.** Every file is human-readable, git-friendly text (the exceptions are save states, §10.3, and contents that can't be imported from text: ROM cells and paper tapes, §7.2 and §8.2). Everything you can do in the UI can also be done through the headless protocol.
-- **Deterministic.** The same circuit, inputs and input timing always produce the same results (randomness such as contact bounce comes from a seeded generator). This is needed for tests, replays and AI play.
+- **Deterministic.** The same circuit, inputs and input timing always produce the same results (randomness such as contact bounce comes from a seeded generator). This is needed for tests, replays and AI play. All simulation and timing arithmetic is integer or fixed-point (no floating point in the simulation), so results are bit-identical on every platform and compiler.
 - **Portable.** C17 + SDL3 + CMake. Windows, macOS, Linux; web (Emscripten) later.
 - **Open source under the MIT licence.** Every bundled library and font must have an MIT-compatible licence (SDL3: zlib; cJSON, miniz, microui: MIT; stb and Nuklear: public domain / MIT; fonts: SIL Open Font License).
 - **Accessible and translatable** (§13.5).
@@ -41,11 +42,14 @@ An AI agent (Claude) can connect to the game and play it through a text protocol
 | **0. Human computers** *(career only)* | 1930s | — (pen and paper, then people) | paper | used typewriter, mechanical desk calculator, staff (§2.5) | a person: seconds to minutes per operation |
 | **1. Electromechanical** | late 1930s–1940s | `RELAY`, `RESISTOR`, rails, `CLOCK` (motor pulse generator) | relays themselves | `SWITCH`, `BUTTON`, `TOGGLEBANK`, `LAMP`, `LAMPBAR`, `TELEPRINTER`, `KEYPERFORATOR`, `TAPEREADER` (stepping), `TAPEPUNCH` | 5–10 ms |
 | **2. Vacuum tube** | late 1940s–1950s | `TRIODE`, `DIODE` | `DELAYLINE`, `CORE`; diode-matrix ROM | `NIXIE`, `PHOTOREADER` | ~1 µs |
-| **3. Transistor** | late 1950s–1960s | `NMOS`; **integrated chips** (§5.5) | transistor RAM, transistor-matrix ROM | `TELETYPE` (ASCII, with tape reader, punch and local mode) | 50–100 ns discrete, ~20 ns integrated |
-| **4. Microprocessor** | 1970s | `PMOS` (CMOS), `CAP` | DRAM (§7.3) | `LED`, `LEDBAR`, `SEG7`, `SERIALTERM`, `ASCIIKEYBOARD`, `MONITOR` (LO, MED modes) | ~5 ns |
-| **5. Personal computer** | 1980s | finer integration process | — | `MONITOR` HI mode, `PS2KEYBOARD`, `SPEAKER`, `SPIFLASH` *(later)* | ~1 ns |
+| **3. Transistor** | late 1950s | `NMOS` (discrete) | transistor RAM, transistor-matrix ROM | — | 50–100 ns |
+| **4. Integrated circuit** | 1960s | **integrated chips** (§5.5) | — | `TELETYPE` (ASCII, with tape reader, punch and local mode) | ~20 ns |
+| **5. Microprocessor** | 1970s | `PMOS` (CMOS), `CAP`, `FUSE` | DRAM (§7.3), fuse PROM (§7.2) | `LED`, `LEDBAR`, `SEG7`, `SERIALTERM`, `ASCIIKEYBOARD`, `MONITOR` (LO, MED modes) | ~5 ns |
+| **6. Personal computer** | 1980s | finer integration process | — | `MONITOR` HI mode, `PS2KEYBOARD`, `SPEAKER`, `SPIFLASH` *(later)* | ~1 ns |
 
 The table is the design intent; exact contents live in data files (§2.4) so they can be tuned without code changes.
+
+Integrated chips get an era of their own (rather than sharing era 3 with discrete transistors) because they change how you build — laying out a die is the biggest shift in play after moving from relays to tubes — and because they arrived about a decade after the first transistor computers.
 
 ### 2.2 Unlocking
 - Each era has **milestones**. In the career they take the form of **contracts** from customers (§2.5) and are paid; in era mode they are optional challenges. Completing an era's required milestones — plus, in the career, buying the next era's first parts — unlocks the next era. Optional milestones exist for players who want more.
@@ -59,15 +63,18 @@ The table is the design intent; exact contents live in data files (§2.4) so the
 ### 2.3 Example milestones (draft)
 
 - **Era 0 (career):** answer your first letters by hand; buy a typewriter; hire your first human computer; organise double computation (two people compute independently and compare, as real computing teams did) to stop errors; save up for your first relays.
-- **Era 1:** a relay adder (historical note: George Stibitz's 1937 "Model K", built on his kitchen table); relay AND / OR / NOT; a self-holding relay (memory); half adder, full adder; 4-bit adder shown on lamps; a counter driven by the pulse generator; **a calculator controlled by punched tape** — reads instructions from tape (program not stored in memory, like the earliest machines) and prints a result on the teleprinter. → unlocks era 2.
-- **Era 2:** triode inverter; diode AND/OR; a tube flip-flop and a binary counter at ≥ 10 kHz; a delay-line memory that keeps 32 words circulating; a 16-word core memory plane with read-and-restore; **a stored-program computer that prints a table of squares**. → unlocks era 3.
-- **Era 3:** transistor NOR gate; integrate a chip; a front-panel minicomputer; **a bootstrap loader toggled in by hand that reads a program from paper tape through the teletype**; punch a program back to tape. → unlocks era 4.
-- **Era 4:** CMOS inverter and NAND; DRAM with refresh that keeps data for 10 s; a single-chip integrated CPU; first light on the monitor (stable sync + test pattern); **a monitor program in ROM**, used from the CRT terminal or keyboard + monitor. → unlocks era 5.
-- **Era 5:** text-mode video with your own font in ROM; PS/2 keyboard driver; **your own assembler running on your machine**; optional: self-hosting assembler.
+- **Era 1:** relay AND / OR / NOT; a self-holding relay (memory); half adder, full adder (historical note: George Stibitz's 1937 "Model K", built on his kitchen table); **a 4-bit adder with toggle switches and lamps — the first machine that earns money**, run by an operator (§2.5); a counter driven by the pulse generator; a register that loads a value and keeps it; a controller that reads one tape row and acts on it; an accumulator that adds or subtracts as the tape tells it; printing a digit on the teleprinter; **a calculator controlled by punched tape** — reads instructions from tape (program not stored in memory, like the earliest machines) and prints a result on the teleprinter. → unlocks era 2.
+- **Era 2:** triode inverter; diode AND/OR; a tube flip-flop and a binary counter at ≥ 10 kHz; an ALU with selectable operations; a delay-line memory that keeps 32 words circulating; a 16-word core memory plane with read-and-restore; a program counter that steps through memory; an instruction decoder that turns an opcode into control signals; a sequencer that runs fetch and execute phases; a bootstrap in a diode-matrix ROM that loads a program from tape; **a stored-program computer that prints a table of squares**. → unlocks era 3.
+- **Era 3:** transistor NOR gate; a 16-word transistor RAM, verified and scaled (§7.1); a front-panel computer with deposit, examine and single-step; **a program on it that sorts a list in memory**. → unlocks era 4.
+- **Era 4:** integrate a chip (a gate, then a register on one die); an integrated ALU that beats your discrete one on speed; print a message on the teletype; a minicomputer built from your integrated chips; **a bootstrap loader toggled in by hand that reads a program from paper tape through the teletype**; punch a program back to tape. → unlocks era 5.
+- **Era 5:** CMOS inverter and NAND; DRAM with refresh that keeps data for 10 s; a single-chip integrated CPU; program a fuse PROM with your own circuit (§7.2); first light on the monitor (stable sync + test pattern); **a monitor program in PROM**, used from the CRT terminal or keyboard + monitor. → unlocks era 6.
+- **Era 6:** text-mode video with your own font in ROM; PS/2 keyboard driver; **your own assembler running on your machine**; optional: self-hosting assembler.
+
+Milestones within an era form a **ladder**: each needs the ideas of the previous ones plus one new idea. The jump to a stored-program computer is the steepest part of the game, so it is split into small steps (ALU, program counter, decoder, sequencer), each with its own brief. Milestones describe what a circuit must *do*, never how, and never impose an ISA. Exact ladders are tuned by playtesting.
 
 ### 2.4 Modes and data
 - **Career mode (main):** the incremental business game of §2.5, from pen and paper (era 0) to personal computers. A career project records its era, money, staff, machines, reputation and completed contracts.
-- **Era mode:** choose an era (1–5, or "all eras" for a full sandbox) and build freely with that era's parts and everything older. No money; the era's milestones are available as optional challenges. A career project can be copied into era mode at any time.
+- **Era mode:** choose an era (1–6, or "all eras" for a full sandbox) and build freely with that era's parts and everything older. No money; the era's milestones are available as optional challenges. A career project can be copied into era mode at any time.
 - **Moddable by design:** eras, parts' sizes and prices, jobs, contracts, briefs and notes are plain text data, so players can make their own; the formats are documented in `docs/`.
 - Era definitions are text files in the game data: `data/eras/*.era` (parts, devices, monitor modes, process constants, realism defaults, part prices, milestones with briefs and hints, historical notes), `data/milestones/*.test`, and `data/jobs/*.job` (job types for the career).
 
@@ -84,7 +91,7 @@ An incremental game layered on top of the simulator. Money comes from doing cust
 2. **A used typewriter.** From now on you can **type answers on your real keyboard** instead of drawing them, with the typewriter clacking on screen. Faster, and typed answers look professional, so better-paying customers start writing.
 3. **A mechanical desk calculator** (optional upgrade): a clickable adding machine on your desk that makes your own arithmetic faster — the tool real human computers used.
 4. **Hiring human computers.** Staff are visible people in your office (drawn top-down, like everything else). A new hire gets a desk; they **walk to the same stack of papers, take a few pages, walk back to their desk and work through them**, pencil moving, with a floating **"+$…"** over their head for each finished page, then drop the pages in the outbox and go back for more. If they work faster than orders arrive, they wait at the stack — so reputation (which brings more orders) starts to matter. Staff are paid wages; this is the first income that keeps coming while you do other things. **The office keeps running while you design:** staff (and later commissioned machines) keep working and earning in the background while you are on the drawing board, so your workers literally pay for the machine you are designing. They make occasional mistakes; assigning two people to compute independently and compare (double computation, as real computing teams did) fixes that at twice the cost. A supervisor improves throughput.
-5. **Your first components.** Once you can afford relays, switches and lamps, era 1 begins: build a machine that does jobs faster than people.
+5. **Your first components.** Once you can afford relays, switches and lamps, era 1 begins: build a machine that does jobs faster than people. The first paying machine can be simple — a relay adder with toggle switches and lamps, run by an operator (see staff roles below) — so money comes in long before a tape-controlled machine exists.
 
 **Pacing of the opening:** the manual part — answering by hand, then typing — should take **at most about 10 minutes**: a little tedious on purpose, so automating feels great, but quick. Pay per page is tuned so the typewriter is affordable within a few minutes and the first hire well within 10 minutes; after that, staff do the paperwork and the player's attention moves to hiring, organising and saving up for components. Amounts shown ("+$1" and so on) are chosen so the numbers never feel painfully slow.
 
@@ -102,27 +109,52 @@ An incremental game layered on top of the simulator. Money comes from doing cust
 - **Inputs and outputs use the era's devices:** a letter (era 0), then a punched tape arriving for your reader and an answer expected on your teleprinter, later tapes for the teletype, a serial line, and so on. A machine can only take jobs whose formats it has drivers for — so writing drivers pays.
 - **Contracts** are special, larger jobs that act as the era milestones ("print a table of squares for the university"), with briefs and historical notes (§2.2).
 
-**Staff roles and how jobs reach machines (eras 1–3):** orders stay on paper for the first eras, so machines need people around them, as real computer installations did.
+**Staff roles and how jobs reach machines (eras 1–4):** orders stay on paper for the first eras, so machines need people around them, as real computer installations did. There are no "programmer" staff: programming is the player's job.
+- **Operators run front-panel machines:** following the machine's coding sheet, they set a job's operands on toggle switches, press a button, wait, and read the answer off the lamps onto the order page. This is how a simple relay adder earns money.
 - **Keypunch staff** take pages from the stack and punch each job onto tape with a `KEYPERFORATOR` (later a `TELETYPE` in local mode), at human speed.
 - **Operators** carry tapes to your machine's reader, start it, and change tapes.
 - **Clerks** take the teleprinter printout (or punched output tape), read the answers back onto the order pages, and put them in the outbox.
-- **Coding sheets** tell keypunch staff how to encode a job and clerks how to read the answer — the way real programmers handed coding sheets to keypunch operators. A sheet is a short text document the player writes in the game (`sheets/*.sheet`), e.g. "operand A: 8 rows, binary, least significant first; then operand B; then a row with the operation code". The **default sheet** is plain decimal text in the era's code (ITA2, later ASCII), so a machine that reads decimal works without writing one. Sheets describe a format; they never contain programs or data, and staff punch at human speed, so they are not a loader.
+- **Coding sheets** tell operators and keypunch staff how to encode a job and clerks how to read the answer — the way real programmers handed coding sheets to keypunch operators. A sheet is a short text document the player types in the game (`sheets/*.sheet`) in a **small formal language** that staff (that is, the game) follow mechanically: which fields a job has, in what order, how each is encoded (binary or decimal, bit order, number of rows or switches, ITA2 or ASCII text), how to start the machine, and where to read the answer (teleprinter text, tape rows, lamps). The language will be specified in `docs/sheet-format.md`; a first sketch:
+  ```
+  sheet ADD4
+    input  a   : switches S0..S3, binary, lsb first
+    input  b   : switches S4..S7, binary, lsb first
+    start      : press GO, wait 1s
+    output sum : lamps L0..L4, binary, lsb first
+  end
+  ```
+  The **default sheet** is plain decimal text in the era's code (ITA2, later ASCII), so a machine that reads decimal works without writing one. Sheets describe a format; they never contain programs or data, and staff punch at human speed, so they are not a loader.
 - Throughput is the slowest link: a fast machine with too few operators or keypunch staff sits idle, and the office screen shows where the queue builds up.
 - **Commissioning** uses the machine's coding sheet to prepare the sample jobs and to read the results.
-- From era 4, jobs increasingly arrive electronically (serial line, later keyboard input from customers' terminals), and the paper workflow fades out.
+- From era 5, jobs increasingly arrive electronically (serial line, later keyboard input from customers' terminals), and the paper workflow fades out.
 
-**Premises:** everything is at real scale, so space matters. You start at one desk in a rented room; bigger premises (an office, a floor with a machine room, a building) are bought or rented as you grow, with **rent** as a running cost. A relay machine fills a room; an era-5 computer fits on a desk again.
+**Premises:** everything is at real scale, so space matters. You start at one desk in a rented room; bigger premises (an office, a floor with a machine room, a building) are bought or rented as you grow, with **rent** as a running cost. A relay machine fills a room; an era-6 computer fits on a desk again.
+
+**The drawing board and the office (two layers):**
+- The **drawing board** is electrical: designs, simulated part by part. Each machine design is its own **board** (a top-level chip) and includes its own devices (tape reader, teleprinter, switches and lamps…), so all of a machine's wiring is inside its design. A project can hold several machine designs.
+- The **office** is not electrical: the premises at real scale, with furniture, desks, staff, and **built machines** placed as footprints (their board's physical size). Machines in the office don't connect to each other (serial lines between machines may come later), so nothing needs to be simulated across them. Arranging the office is a layout task, saved in `office.layout`.
+- Earnings come from commissioning measurements (below), not from live simulation. As a cosmetic touch, a built machine that is on screen actually runs its snapshot on a sample job, so its relays clack and its lamps blink (cheap for relay and tube machines; skipped when too slow to look good).
 
 **Calendar:** the career shows a date that advances with your progress (from the 1930s to the late 1980s), so era unlocks and historical notes arrive around the right years. The date is flavour: it follows your progress and never forces it.
 
+**Time:**
+- The office runs on **one clock: the wall clock while the game is running** (stopped while the game is paused). Staff walk, work and earn on it.
+- **Sim time maps 1:1 to it for earnings:** a job that commissioning measured at 20 s of sim time earns as if the machine took 20 s. A design whose simulation runs slower than real time just takes longer to commission.
+- **Human speeds are tuned for fun, not realism:** a human computer might take 30–60 s per page, not 20 minutes.
+- **Jobs grow instead of multiplying.** From a person to an era-6 CPU, speed grows by a factor of about 10⁸, so pay can't scale with speed. Each era brings bigger jobs (a single sum → a table of 1,000 values → a census, a payroll), and throughput is capped by the slowest link: order flow (reputation) and the paper workflow. A faster machine wins bigger contracts, not millions more small ones — as the market for computation grew historically.
+- The drawing board's sim time is separate: pausing or stepping a design doesn't affect the office.
+- This is a first proposal. What matters is that it's fun; the numbers are settled by playtesting (§16).
+
 **Machines and earnings:**
 - **Drawing board vs production.** Designing and simulating is free and unlimited. Building a machine for paid work requires **buying its parts** (prices per era from the data files; parts get dramatically cheaper over the eras — Moore's law as economics). Parts can be sold back second-hand.
+- **Built machines are frozen snapshots** of their design at the moment they were built. The design stays free to change: the built machine keeps running the old version while you work on the next one. **Upgrading** a built machine to a newer version of its design costs only the parts the new version adds (parts it no longer needs can be sold back second-hand) and requires commissioning again. **Copying** a built machine — building a second one — costs the full price of its parts.
 - **Commissioning:** before a machine takes paid work, the game feeds it sample jobs through its devices and measures time per job and accuracy (in simulation, at full accuracy). Earnings are then computed from those measurements while you keep working, instead of simulating every job forever. Changing the machine requires commissioning again.
 - **Running costs:** power (relay coils, tube heaters), operators' wages, and maintenance (burnt-out tubes, if that realism option is on).
 - **Reputation:** accuracy and meeting deadlines bring more and better customers; mistakes and late jobs drive them away.
-- **Staff evolve:** as machines take over, human computers can be retrained as **operators** (feeding tapes, running machines) and **programmers** — as happened historically, when former human computers became the first programmers.
+- **Staff evolve:** as machines take over, human computers can be retrained as **operators** (running front panels, feeding tapes), keypunch staff and clerks. Historically, many former human computers became the first programmers; in the game, programming is the player's job, so this appears as a historical note rather than a staff role.
 - **Your premises grow at scale:** a desk, then an office full of people, then a room of relay racks, then a tube machine, then a cabinet of boards, and finally a single chip on a board — all in the same top-down world.
 - Earnings accrue while the game is running. Offline earnings are off by default; optional and capped if enabled.
+- **Save states are allowed in career mode** (§10.3), including reloading after a wrong answer or a failed commissioning. The game doesn't punish experimenting.
 
 ---
 
@@ -163,12 +195,14 @@ core/      model.c chipfile.c elaborate.c router.c
            sim_switch.c sim_gate.c sim_cycle.c extract.c timing.c sta.c
            eventq.c parts/*.c devices/*.c memory.c tape.c
            era.c milestone.c testbench.c savestate.c
+           career.c jobs.c sheet.c office.c handwriting.c
 api/       commands.c protocol_jsonl.c mcp.c net_listen.c
 gui/       main.c canvas.c panels.c devices_view.c waveform.c sound.c ...
 data/      eras/  milestones/  datasheets/  fonts/
 third_party/  cJSON, stb_image_write, miniz, (Nuklear or microui), stb_truetype
 tests/     unit/  circuits/  perf/
-examples/  reference projects (relay adder → tube counter → transistor CPU)
+examples/  reference projects (relay adder → tube counter → transistor CPU); they are
+           solutions, so the game loads them only in a debug mode
 docs/
 ```
 
@@ -189,9 +223,10 @@ docs/
 | `TRIODE` | 2 | P (plate), G (grid), K (cathode) | Conducts plate→cathode when the grid is 1: a controlled one-way switch. |
 | `DELAYLINE` | 2 | IN, OUT | Delay-line memory element (§7.3). |
 | `CORE` | 2 | `X+`, `X-`, `Y+`, `Y-`, `INH`, `SENSE` | Magnetic core (§7.3). |
-| `NMOS` | 3 | G, A, B | Conducts A↔B when G=1. A/B symmetric. Parameter `w` (width, default 1; hidden in the UI until era 4 or when an "advanced parts" option is on). |
-| `PMOS` | 4 | G, A, B | Conducts A↔B when G=0. Parameter `w`. Weaker than NMOS. |
-| `CAP` | 4 | P | Storage capacitor: adds capacitance and charge leakage to a node (§7.3). |
+| `NMOS` | 3 | G, A, B | Conducts A↔B when G=1. A/B symmetric. Parameter `w` (width, default 1; hidden in the UI until era 5 or when an "advanced parts" option is on). |
+| `PMOS` | 5 | G, A, B | Conducts A↔B when G=0. Parameter `w`. Weaker than NMOS. |
+| `CAP` | 5 | P | Storage capacitor: adds capacitance and charge leakage to a node (§7.3). |
+| `FUSE` | 5 | A, B | Fusible link: conducts like a wire until it is **blown**. It is a load (§5.4): once energised for longer than its blow time, it opens for good. Used for programmable ROM (§7.2). A blown fuse survives power cycles and can't be restored. |
 | `PIN` | 1 | — | Chip interface marker (in / out / inout, width). |
 | `SPLIT` | 1 | bus ⇄ bits | Splits/joins a bus into narrower wires. Wiring only. |
 | `PROBE` | 1 | P | Shows the value of a wire or bus (hex for buses). Probed signals can be added to the waveform viewer. Drawn in the era's style (a test lamp, later an oscilloscope probe). |
@@ -199,14 +234,19 @@ docs/
 
 Everything else (gates, latches, flip-flops, adders, ALUs, registers, decoders, memories, CPUs) is built by the player as **chips**.
 
-Every part is drawn and simulated **at its real physical size** (§4.4): a relay is centimetres long, a transistor on an era-5 chip is about a micrometre. Early machines are naturally huge, with long wires; later ones need deep zoom to see at all.
+Every part is drawn and simulated **at its real physical size** (§4.4): a relay is centimetres long, a transistor on an era-6 chip is about a micrometre. Early machines are naturally huge, with long wires; later ones need deep zoom to see at all.
 
 ### 4.2 Chips (hierarchy)
 - A **chip** is a named, reusable schematic with interface pins. Chips may contain primitives and instances of other chips (no recursion).
 - Editing a chip definition updates every instance.
-- A chip has a **physical form** chosen by the player: a relay rack panel or board (era 1), a tube chassis (era 2), a circuit board (era 3+), or an integrated chip (era 3+, §5.5). Its pins sit on its edge (connector terminals, board edge contacts, package legs) according to each pin's `side` and declaration order. Its size is the area its contents actually occupy plus a margin, so a chip full of relays is big and a die full of transistors is tiny.
+- A chip has a **physical form** chosen by the player: a relay rack panel or board (era 1), a tube chassis (era 2), a circuit board (era 3+), or an integrated chip (era 4+, §5.5). Its pins sit on its edge (connector terminals, board edge contacts, package legs) according to each pin's `side` and declaration order. Its size is the area its contents actually occupy plus a margin, so a chip full of relays is big and a die full of transistors is tiny.
 - The project has a **top-level chip** (the "board"), where I/O devices usually live.
-- **Library:** chips can be saved to a personal library shared across projects (in the platform's user data folder). A project keeps its own copy of each library chip it uses, so projects stay self-contained; the editor shows when a library chip has a newer version and offers to update.
+- **Library:** a personal library shared across projects (in the platform's user data folder) holds two kinds of entries, built from any parts:
+  - **chips**, placed as instances: editing the chip updates every instance;
+  - **patterns**, groups of parts and wires (and chip instances) pasted as plain parts you can then edit freely, for the things you build again and again without wanting a new chip.
+
+  A project keeps its own copy of each library entry it uses, so projects stay self-contained; the editor shows when a library entry has a newer version and offers to update.
+- **Array placement:** place N copies of a part, chip or pattern at a regular spacing, with a bus pin split across the copies (bit i to copy i) or shared by all of them, e.g. eight copies of your 1-bit register cell wired as an 8-bit register. This saves the repetitive work without designing anything for the player.
 
 ### 4.3 Wires, buses and nets
 - Positions are physical (see §4.4). Parts have a position, rotation (0–3) and optional mirror.
@@ -234,9 +274,9 @@ Everything in the game exists at real scale, seen from above.
   | Lamp, toggle switch | 1–2 cm |
   | Core (memory ring) | ~1–2 mm |
   | Discrete transistor (era 3, metal can) | ~5 mm |
-  | Transistor on a chip die | ~25 µm (era 3), ~8 µm (era 4), ~1.5 µm (era 5) |
+  | Transistor on a chip die | ~25 µm (era 4), ~8 µm (era 5), ~1.5 µm (era 6) |
 
-  From a relay to an era-5 transistor is a factor of about 30,000 in length.
+  From a relay to an era-6 transistor is a factor of about 30,000 in length.
 - **Layers of scale:** micro-scale parts (die transistors, on-chip wires) can only be placed **inside an integrated chip's die**. The die sits in a package (a few millimetres to centimetres, with legs at board pitch), and the package sits on a board. Signals cross between scales only through package pins, as on real hardware.
 - **Wires have physical widths too:** board wiring around a millimetre, on-chip wiring at the process's feature size.
 
@@ -258,9 +298,9 @@ All basic parts are modelled as switches, one-way switches and resistors. This t
 | Controlled one-way element | `TRIODE` | on when grid = 1, one direction |
 | Resistor | `RESISTOR`, `PULLUP`, `PULLDOWN` | always on, both directions, resistance `r` |
 | Control inputs | MOS gate, triode grid | sense node values; draw no current |
-| Loads | relay coils, lamps, nixie digits, magnets inside devices | energised only when current flows through them (§5.4) |
+| Loads | relay coils, lamps, nixie digits, fuses, magnets inside devices | resistive; energised when they get enough of the supply voltage (§5.4) |
 
-All transistors use the same MOS-style switch model, even in era 3 when real machines used bipolar transistors: the switching behaviour that matters for logic is the same.
+All transistors use the same MOS-style switch model, even in eras 3–4 when real machines used bipolar transistors: the switching behaviour that matters for logic is the same.
 
 ### 5.2 Node values and resolution
 Each node has a value in {`0`, `1`, `X`} plus a flag saying whether it is currently driven or only holding charge.
@@ -287,7 +327,11 @@ Inside a group, values are decided by **path resistance**, which unifies strong 
 - **Event queue:** a **hierarchical timing wheel** (delays range from 1 tick to ~10¹⁰ ticks), with an overflow heap for very far events. Ordering within one tick must be deterministic (e.g. by insertion sequence).
 
 ### 5.4 Loads and relays
-- **Loads** (relay coils, lamps, nixie digits, the magnets inside electromechanical devices) are energised when there is a current path through them: one terminal connected to a 1-source and the other to a 0-source, **through low enough resistance** (`R_load_max`, per load type). A load fed through a high resistor or a long diode chain stays off: relays and lamps need real current. One-way loads (an LED, a nixie digit) only conduct in their forward direction.
+- **Loads** (relay coils, lamps, nixie digits, fuses, the magnets inside electromechanical devices) are **resistive elements** in the connected group, with a resistance `R_load` per load type. They take part in value resolution like resistors: a lamp from a node to GND acts as a pull-down, as it does on real hardware. One-way loads (an LED, a nixie digit) conduct only forwards, like a diode.
+- **Energised = it gets enough of the supply voltage.** For a load between terminals a and b, take the lowest-resistance path from a to a 1-source (`R_up`) and from b to a 0-source (`R_down`), both avoiding the load itself (and the reverse direction for two-way loads). The load's share of the supply is `v = R_load / (R_up + R_load + R_down)` — the same shortest-path approximation the resolver already uses (§5.2), applied as a voltage divider. A load fed through a high resistor or a long diode chain gets too small a share and stays off: relays and lamps need real current.
+- **Thresholds and hysteresis:** a load turns on when `v ≥ v_pull` and off when `v < v_hold` (per load type, in the era data; e.g. 0.7 and 0.3 for relays), as real relays pull in at a higher voltage than they need to stay in. Consequences that match real hardware: two identical coils in series don't pull in; a relay can be held through a series resistor once it has pulled in; sneak paths through other loads add resistance and usually stay dark (and diodes block them, as in real relay design). Lamps use a single threshold.
+- If a load's state is uncertain (an `X` upstream makes it energised one way and not the other), it keeps its current state and a diagnostic is raised.
+- This load model is a first proposal, to be validated in M1–M2 against classic relay circuits (§16).
 - **Relay coil:** a load; the relay's contacts follow it with mechanical timing:
   - **Mechanical timing** (era data, per relay; defaults): pull-in 5 ms after energising, drop-out 3 ms after de-energising. While the armature moves, both contacts are open (break-before-make, ~1 ms).
   - **Contact bounce** (realism setting, default on): on closing, a contact opens and closes a few times over ~1 ms (seeded random pattern). The same applies to every mechanical contact in devices (switches, buttons, tape reader pins, teleprinter keyboards).
@@ -310,8 +354,9 @@ delay(node) = max(1, round( K · R_path(node) · C(node) + T_wire · length(node
 - **R_path(node)**: resistance of the winning path from §5.2. Element resistances: `R_n / w` (NMOS), `R_p / w` (PMOS), `R_triode`, `R_diode`, resistor values; relay contacts ≈ 0. Series elements add up, so a NAND's series pull-down is naturally slower than an inverter's.
 - **T_wire · length** — propagation along long wires.
 - Charge-sharing changes use the largest R in the group.
+- The formula is evaluated in integer or fixed-point arithmetic, never floating point, so delays are bit-identical on every platform (§1).
 
-Constants come from the era's **process** (in the era data files), with per-project overrides in `timing.cfg`. Since geometry is physical, the constants should be too (ohms, femtofarads, micrometres), calibrated so typical switching times match §2.1. Illustrative relative values for the era-5 process:
+Constants come from the era's **process** (in the era data files), with per-project overrides in `timing.cfg`. Since geometry is physical, the constants should be too (ohms, femtofarads, micrometres), calibrated so typical switching times match §2.1. Illustrative relative values for the era-6 process:
 
 | Constant | Value | Meaning |
 |---|---|---|
@@ -325,7 +370,7 @@ Constants come from the era's **process** (in the era data files), with per-proj
 
 Each era's process sets these (and `R_triode`, `C_grid`, `R_diode`…) so that typical switching times match the table in §2.1.
 
-**Integrated chips** (unlocked in era 3): an integrated chip is a **die**, a tiny area where the player places micro-scale transistors and wires at the era's process size, inside a **package** with legs at board pitch. Its contents must be electronic parts from era 3 on (no relays, tubes, cores or delay lines). Effects follow from the physics, with no special factors:
+**Integrated chips** (unlocked in era 4): an integrated chip is a **die**, a tiny area where the player places micro-scale transistors and wires at the era's process size, inside a **package** with legs at board pitch. Its contents must be electronic parts from era 3 on (no relays, tubes, cores or delay lines). Effects follow from the physics, with no special factors:
 - its parts and wires are micrometres apart, so its insides are much faster than the same circuit built from discrete parts on a board;
 - each era's process has a smaller feature size and lower capacitances, so the same design gets faster as eras pass (a playable Moore's law);
 - its pins get **pad capacitance** and connect to long board wires, so driving signals off-chip stays comparatively slow — as on real chips.
@@ -342,7 +387,7 @@ The game has **no reset command**. The board has a **power switch**, like a real
 - **Power off:** every node is unpowered (shown dark), relays drop out, devices that belong to the machine stop.
 - **Power on:** rails come up at the power-on instant. Every node then starts with a **random value** (seeded; project setting `X` for strict debugging). Random rather than `X` by default, because real latches and flip-flops settle into an arbitrary state at power-on, whereas an `X` fed back around a loop would never resolve.
 - **What survives a power cycle:** ROM contents, core states, tapes (and where they sit in readers), flash contents, switch positions. RAM made of transistor or tube cells does not.
-- **Power-on reset circuits** are up to the player: e.g. a relay with a slow drop-out, or (era 4) a resistor charging a `CAP`, holding a reset line for a moment after power-on.
+- **Power-on reset circuits** are up to the player: e.g. a relay with a slow drop-out, or (era 5) a resistor charging a `CAP`, holding a reset line for a moment after power-on.
 - External devices (teleprinter, terminal, monitor, keyboard) have their own power and keep their state (paper, screen contents) across a power cycle of the machine.
 
 ### 5.7 Performance target (tier 0)
@@ -415,15 +460,16 @@ Editing the original design re-runs verification and updates every scaled instan
 A ROM is a grid where **each bit is the presence or absence of a part** at a crossing: a diode (era 2, diode-matrix ROM) or a transistor (era 3+, mask ROM). Real early ROMs were made exactly this way. The same scaling applies: build a small ROM, declare its pin roles, verify it, then place larger instances.
 
 - The contents are part of the circuit: setting a bit means placing or removing that part. The editor offers a **cell grid view** of a ROM where clicking a cell (or click-dragging across cells) adds or removes it.
-- **Clicking is the only way to set ROM contents.** There is no import, no paste of data, no text format, and no bulk command in the protocol. Duplicating a ROM instance copies its contents (they were still clicked in).
+- **Clicking is the only way to set ROM contents** — except fuse PROMs, below, which the player's own circuit programs. There is no import, no paste of data, no text format, and no bulk command in the protocol. Duplicating a ROM instance copies its contents (they were still clicked in).
 - Contents are not stored in the `.chip` text: they live in `roms/*.romcells`, a binary file per ROM instance with a checksum header. A file modified outside the game is refused (warning, with an option to clear the ROM). This is a speed bump, not security: the point is that the game offers no path from text to ROM contents.
 - `chip.write` (and hand-edited `.chip` files) never touch ROM contents; an existing ROM instance keeps its contents when its chip text is rewritten.
 - Contents survive power cycles — the running machine cannot change them. A ROM is how boot code (for example the player's monitor program) survives power-off.
+- **Fuse PROM (era 5):** a ROM whose crossings each hold a diode or transistor in series with a `FUSE` (§4.1). It starts with every bit present; the player's **own machine** programs it by driving enough current through chosen fuses to blow them, through a programming circuit the player also builds. Blown fuses are permanent: a mistake ruins the chip, and in the career a new one must be bought. Fuse states are stored in the ROM's `.romcells` file like clicked cells. A scaled PROM declares its programming pins as an extra pin role and is programmed through them like the verified original. Historically, fusible-link PROMs became available around 1970, just as monitor programs in ROM became common; before that, fixed programs were short (an EDSAC-style bootstrap, a front-panel loader) and clicking them in is both authentic and quick.
 
 ### 7.3 Memory parts of their era
 - **`DELAYLINE`** (era 2): bits travel through it as pulses, like sound in a mercury tube. `OUT` reproduces `IN` delayed by `T` (parameter, up to an era limit, e.g. 1 ms). Pulses shorter than a minimum width are lost and edges jitter slightly (seeded), so a memory needs a circuit that **re-times and recirculates** the bits — the player builds it. Capacity = delay × bit rate.
 - **`CORE`** (era 2): a magnetic ring with a stored state (+/−). Drive inputs represent half-currents through the ring: `sum = (X+ − X−) + (Y+ − Y−) − INH`. If `sum ≥ +2` the core flips to +; if `sum ≤ −2` it flips to −. A flip emits a short pulse on `SENSE` (output, wired-OR with other cores). Writing needs coincident X and Y currents (inhibit to write a 0); **reading is destructive** (drive towards −, watch for a sense pulse, then write the value back). Cores keep their state across power cycles. Switching time ~1 µs (era data).
-- **`CAP`** (era 4): adds storage capacitance to a node, with charge leakage after a leak time (milliseconds, slightly different per capacitor, seeded). Used for **DRAM** cells, which forget unless the player's circuit refreshes them. Reading a cell is the tricky part: real DRAM connects a tiny cell capacitor to a large bit line and uses a sense amplifier to detect the small voltage change. **Planned approach:** extend charge sharing so that two equalised bit lines (connected together while one was 0 and the other 1) hold a **middle value `M`**; connecting a cell to a line at `M` makes it **lean** (`M0` / `M1`); a player-built cross-coupled sense amplifier, when enabled, resolves the lean into a full 0/1, and `M` seen by any other control input counts as `X`. Details designed in M10 and validated with a reference DRAM test circuit.
+- **`CAP`** (era 5): adds storage capacitance to a node, with charge leakage after a leak time (milliseconds, slightly different per capacitor, seeded). Used for **DRAM** cells, which forget unless the player's circuit refreshes them. Reading a cell is the tricky part: real DRAM connects a tiny cell capacitor to a large bit line and uses a sense amplifier to detect the small voltage change. **Planned approach:** extend charge sharing so that two equalised bit lines (connected together while one was 0 and the other 1) hold a **middle value `M`**; connecting a cell to a line at `M` makes it **lean** (`M0` / `M1`); a player-built cross-coupled sense amplifier, when enabled, resolves the lean into a full 0/1, and `M` seen by any other control input counts as `X`. Details designed in M10 and validated with a reference DRAM test circuit.
 
 ---
 
@@ -434,8 +480,8 @@ Devices are native parts with **pins** that behave like real hardware with low-l
 Each device ships with a **datasheet** (`data/datasheets/*.md`, also viewable in-game) describing its pins, electrical behaviour and protocol timing, like a real component datasheet. Datasheets and milestone briefs (§2.2) are the only help the game gives.
 
 General rules:
-- **Electromechanical devices (eras 1–3) are wired like the real thing:** what they "output" is a **contact** (two or three terminals that a hole, key or switch connects), and what they "input" is a **load** (a lamp or magnet that acts when current flows through it, §5.4). A switch doesn't produce a 1; it connects two wires, and the player decides what flows through them.
-- **Electronic devices** (the `PHOTOREADER`, and devices from era 4 on) have logic pins: inputs are high-impedance; outputs are push-pull or **open-drain** as the datasheet says (open-drain lines need a `PULLUP`, as on real buses).
+- **Electromechanical devices (eras 1–4) are wired like the real thing:** what they "output" is a **contact** (two or three terminals that a hole, key or switch connects), and what they "input" is a **load** (a lamp or magnet that acts when current flows through it, §5.4). A switch doesn't produce a 1; it connects two wires, and the player decides what flows through them.
+- **Electronic devices** (the `PHOTOREADER`, and devices from era 5 on) have logic pins: inputs are high-impedance; outputs are push-pull or **open-drain** as the datasheet says (open-drain lines need a `PULLUP`, as on real buses).
 - All device timing is in **sim time**. If the simulation runs slower than real time, devices slow down with it (keys queue, the monitor draws frames less often) rather than breaking.
 - Each device is available from the era shown in §2.1.
 - **No interrupt support:** devices only expose signals (a strobe, a sprocket pulse, a ready contact). Interrupts, if the player wants them, are designed into their own CPU.
@@ -449,18 +495,18 @@ General rules:
 | `TOGGLEBANK` | 1 | `COM` + `NO[N]` | A row of N toggle switches sharing a common terminal (front panels). |
 | `LAMP` / `LAMPBAR` | 1 | `A`, `B` / `A[N]` + common `B` | Incandescent lamp(s): a load that lights when current flows (§5.4), with a slight glow-up/fade. |
 | `NIXIE` | 2 | `ANODE`, `K0`–`K9` | Decimal display tube: a digit lights when current flows from the anode to its cathode. |
-| `LED` / `LEDBAR` | 4 | `A`, `K` / `A[N]` + common `K` | LED(s): a one-way load (it also blocks reverse current, like a diode). |
-| `SEG7` | 4 | a–g, dp + common | One 7-segment digit, common-anode or common-cathode variant; the player drives each segment (no built-in decoder). |
-| `SPEAKER` | 5 | IN | Moves a speaker cone; the player produces sound by toggling it (SDL audio). |
+| `LED` / `LEDBAR` | 5 | `A`, `K` / `A[N]` + common `K` | LED(s): a one-way load (it also blocks reverse current, like a diode). |
+| `SEG7` | 5 | a–g, dp + common | One 7-segment digit, common-anode or common-cathode variant; the player drives each segment (no built-in decoder). |
+| `SPEAKER` | 6 | IN | Moves a speaker cone; the player produces sound by toggling it (SDL audio). |
 
 **Contact bounce** (realism setting, default on): switches and buttons bounce for a few milliseconds of sim time when they change, as mechanical contacts do. The player has to debounce in hardware or software.
 
 ### 8.2 Paper tape
-Paper tape is the storage medium of eras 1–3. A **tape** is a physical object in the project: a strip of rows, each with up to 8 data holes plus a sprocket hole.
+Paper tape is the storage medium of eras 1–4. A **tape** is a physical object in the project: a strip of rows, each with up to 8 data holes plus a sprocket hole.
 
 - **Making tapes** — the ways people really did it:
   - by hand: **clicking holes in the tape editor** (the hand punch);
-  - by typing on a desk device: the **`KEYPERFORATOR`** (era 1) or a **`TELETYPE` in local mode** (era 3);
+  - by typing on a desk device: the **`KEYPERFORATOR`** (era 1) or a **`TELETYPE` in local mode** (era 4);
   - by the player's machine driving a punch (`TAPEPUNCH`, or a `TELETYPE` with its punch on).
 - **No import:** no file import, no text format, no clipboard paste into devices. Typing goes key by key at the device's mechanical speed, from the real keyboard or the protocol's `keyboard.type`. Tapes are stored in `tapes/*.tape` (binary with checksum, refused if edited outside the game).
 - **Using tapes:** the player puts a tape into a reader or punch (drag in the GUI, `tape.insert` in the protocol) — a physical action, like loading a real reader.
@@ -488,7 +534,7 @@ A teleprinter on a serial line, as used for the output of the earliest computers
 - **Code and speed:** 5-bit ITA2 code (with LETTERS / FIGURES shift characters), 50 baud, 1 start bit, 5 data bits, 1.5 stop bits.
 - Prints received characters on a paper roll (the device window); sends typed keys on `TX`. Framing errors print garbage.
 
-### 8.5 `TELETYPE` — era 3 text terminal with tape
+### 8.5 `TELETYPE` — era 4 text terminal with tape
 A teletype in the style of the 1960s ASCII machines: keyboard, printer, tape reader and tape punch in one.
 
 - **Pins:** current loop, same as the `TELEPRINTER`: receiving magnet `RX+`/`RX−` (load), sending contact `TXA`/`TXB`. The player's transistor circuit drives the magnet through a transistor and reads the contact with a pull-up, as real computer interfaces did.
@@ -497,7 +543,7 @@ A teletype in the style of the 1960s ASCII machines: keyboard, printer, tape rea
 - **Tape punch:** when switched on, punches every character the teletype receives on `RX` (and prints it) — this is how the player's computer saves programs to tape.
 - **LINE / LOCAL switch:** in LOCAL, the teletype is disconnected from the machine: typing prints on the paper and, with the punch on, punches the tape. This is how people prepared program tapes offline (with the RUBOUT key punching all holes over a mistake).
 
-### 8.6 `SERIALTERM` — era 4 CRT terminal
+### 8.6 `SERIALTERM` — era 5 CRT terminal
 A video terminal at the end of a serial line. The most readable device for Claude.
 
 - **Pins:** `RX` (into the terminal), `TX` (out of the terminal), optional `RTS`/`CTS`.
@@ -505,7 +551,7 @@ A video terminal at the end of a serial line. The most readable device for Claud
 - Displays received characters (printable ASCII, CR, LF, BS, a small subset of escape codes listed in the datasheet); sends typed keys as bytes on `TX`.
 - Framing errors (wrong baud rate, bad stop bit) show up as garbage characters, as on a real terminal.
 
-### 8.7 `ASCIIKEYBOARD` — era 4 parallel keyboard
+### 8.7 `ASCIIKEYBOARD` — era 5 parallel keyboard
 A keyboard of the 1970s home-computer kind: `D[7]` out (ASCII code), `STROBE` out (pulses when a key is pressed; data valid while high). No buffer: if the player's machine misses a strobe, the key is lost. Driven by the real keyboard while focused.
 
 ### 8.8 `MONITOR` — video signal display
@@ -516,16 +562,16 @@ A monitor that turns timed video signals into a picture. It has **no video memor
 
   | Mode | Era | Visible | Total (incl. blanking) | Refresh | Dot rate |
   |---|---|---|---|---|---|
-  | LO | 4 | 64×48 | 80×60 | 60 Hz | 288 kHz |
-  | MED | 4 | 128×96 | 160×120 | 60 Hz | 1.152 MHz |
-  | HI | 5 | 256×192 | 320×240 | 60 Hz | 4.608 MHz |
+  | LO | 5 | 64×48 | 80×60 | 60 Hz | 288 kHz |
+  | MED | 5 | 128×96 | 160×120 | 60 Hz | 1.152 MHz |
+  | HI | 6 | 256×192 | 320×240 | 60 Hz | 4.608 MHz |
 
   Exact sync pulse widths and porches are in the datasheet.
 - **Sampling:** the monitor locks to `HSYNC`/`VSYNC` edges and samples `VIDEO` at its nominal dot rate, phase-locked to each line's sync (as an LCD's PLL does).
 - **Wrong timing** looks like it does on a real monitor: no sync → "NO SIGNAL"; timing far out of spec → "OUT OF RANGE"; slightly off → rolling, tearing or skewed picture.
 - The LO mode is chosen so a player-built video circuit can run in real time in fast mode; HI may need everything in tier 2 and a fast host.
 
-### 8.9 `PS2KEYBOARD` — era 5 keyboard
+### 8.9 `PS2KEYBOARD` — era 6 keyboard
 Behaves like a PS/2 keyboard. The player's real keyboard drives it while the keyboard (or a monitor window) has focus.
 
 - **Pins:** `KCLK`, `KDATA` — both **open-drain**, need pull-ups.
@@ -534,7 +580,7 @@ Behaves like a PS/2 keyboard. The player's real keyboard drives it while the key
 - **Host-to-keyboard** commands (set LEDs, reset, echo; ACK `FA`) supported by pulling `KCLK` low, as on real hardware — needed only if the player wants the Caps Lock LED to work.
 - Real key events are queued and transmitted at the protocol's speed in sim time.
 
-### 8.10 `SPIFLASH` — era 5 rewritable storage *(later)*
+### 8.10 `SPIFLASH` — era 6 rewritable storage *(later)*
 The game's EEPROM-family part (flash is a block-erase EEPROM). Persistent storage **the player's programs** read and write — e.g. their editor saving source that their assembler then reads. Not needed to keep work between sessions (save states do that, §10.3).
 
 - **Pins:** `CS`, `SCK`, `MOSI`, `MISO` (SPI mode 0).
@@ -551,9 +597,10 @@ The intended path follows history. The game makes it possible but does not scrip
 
 1. **Era 1 — programs on tape:** the machine reads instructions from punched tape one by one and executes them as they arrive (the program is not stored in memory). Data is set on toggle switches; results go to lamps or the teleprinter.
 2. **Era 2 — stored programs:** program and data share memory (delay lines, then core). A small bootstrap sits in a diode-matrix ROM or is toggled in from the front panel, and reads the rest of the program from tape.
-3. **Era 3 — minicomputer style:** a front panel for deposit/examine; a bootstrap loader toggled in by hand reads programs through the teletype's tape reader; the computer **punches programs back to tape** to keep them.
-4. **Era 4 — monitor program:** a tiny program in ROM reads hex from the keyboard or CRT terminal, writes memory, shows memory and jumps to an address. Drivers for the terminal, the keyboard and the video circuit are written in machine code.
-5. **Era 5 — your own tools:** using the monitor, enter a text editor and an **assembler** for your own ISA, written in raw machine code. Later, store files in `SPIFLASH`. From then on you write assembly on the keyboard and your own computer assembles it. Optionally: rewrite the assembler in its own assembly language (self-hosting), then go further (a tiny language, a game…).
+3. **Era 3 — front panels:** a front panel for deposit, examine and single-step; programs are toggled in word by word, or read from tape.
+4. **Era 4 — minicomputer style:** a bootstrap loader toggled in by hand reads programs through the teletype's tape reader; the computer **punches programs back to tape** to keep them.
+5. **Era 5 — monitor program:** a tiny program in a fuse PROM (programmed by the player's own machine, §7.2) reads hex from the keyboard or CRT terminal, writes memory, shows memory and jumps to an address. Drivers for the terminal, the keyboard and the video circuit are written in machine code.
+6. **Era 6 — your own tools:** using the monitor, enter a text editor and an **assembler** for your own ISA, written in raw machine code. Later, store files in `SPIFLASH`. From then on you write assembly on the keyboard and your own computer assembles it. Optionally: rewrite the assembler in its own assembly language (self-hosting), then go further (a tiny language, a game…).
 
 ---
 
@@ -572,7 +619,9 @@ myproject/
   tapes/*.tape     # paper tapes, punched only by clicking or by devices (§8.2)
   flash/*.img      # SPIFLASH contents (§8.10)
   saves/*.state    # save states (§10.3)
-  sheets/*.sheet   # coding sheets for keypunch staff and clerks (§2.5)
+  sheets/*.sheet   # coding sheets for operators, keypunch staff and clerks (§2.5)
+  machines/*.machine # built machines: frozen snapshots of their designs (§2.5)
+  office.layout    # career premises: furniture, desks, placed machines (§2.5)
   tests/*.test     # the player's own test benches
 ```
 
@@ -658,6 +707,7 @@ A **save state** freezes the entire running machine so the player can quit and r
 - Saving pauses at a tick boundary, snapshots, and resumes; it must be fast enough to feel instant for a CPU-sized design (target < 100 ms).
 - **Slots:** named saves plus quicksave/quickload (F5 / F9). **Autosave** on exit and every few minutes (configurable, rotating).
 - Opening a project offers to resume the latest autosave.
+- In career mode a save state also holds the career state (money, staff, reputation, built machines, the office). Loading an earlier one is allowed: scum-saving is fine (§2.5).
 - **Determinism:** loading a state and applying the same inputs at the same sim times gives bit-identical results.
 - **Design changed since saving:** node values are stored by instance path, so loading still works best-effort. Matching nodes keep their values; new or renamed ones start as `X`; the player gets a warning listing what didn't match.
 
@@ -675,7 +725,7 @@ Command groups (non-exhaustive; every GUI action maps to one):
 
 - **project**: `open`, `new` (mode, starting era), `save`, `info`, `settings.get/set`
 - **era**: `status` (current era, unlocked parts and devices, milestones with progress), `milestone.check` (submit a chip or the board for a milestone), `notes` (historical notes unlocked so far)
-- **career**: `status` (money, reputation, staff, machines, earnings rate), `jobs.list`, `job.answer` (era 0: submit an answer written by hand), `contract.accept`, `shop.list` / `shop.buy` / `shop.sell`, `staff.hire` / `staff.fire` / `staff.assign` (role: computer, keypunch, operator, clerk, programmer), `sheet.read` / `sheet.write`, `premises.list` / `premises.rent`, `machine.build` (buy the parts for a design), `machine.commission` (measure throughput and accuracy), `ledger` (income and costs)
+- **career**: `status` (money, reputation, staff, machines, earnings rate), `jobs.list`, `job.answer` (era 0: submit an answer written by hand), `contract.accept`, `shop.list` / `shop.buy` / `shop.sell`, `staff.hire` / `staff.fire` / `staff.assign` (role: computer, keypunch, operator, clerk), `sheet.read` / `sheet.write`, `premises.list` / `premises.rent`, `machine.build` (buy the parts for a design), `machine.upgrade` (to a newer version of its design; pays only for added parts), `machine.copy` (full price), `machine.commission` (measure throughput and accuracy), `office.layout` / `office.place` / `office.move` (arrange the premises), `ledger` (income and costs)
 - **chip**: `list`, `read` (returns `.chip` text), `write` (replace from `.chip` text — the most convenient way for an agent to build), `new`, `delete`, `rename`
 - **edit**: `part.place/move/delete/set`, `wire.add/delete`, `net.add/delete`, `connect` (auto-route pin to pin), `undo`, `redo`
 - **inspect**: `nets`, `parts`, `diagnostics` (shorts, fights, weak levels, floating inputs, unconnected pins, era-illegal parts), `render` (PNG of a chip's schematic, optionally with live values)
@@ -685,7 +735,7 @@ Command groups (non-exhaustive; every GUI action maps to one):
 - **timing**: `report` (critical path with instance paths, max frequency, violations), `net` (delay and load of one net)
 - **memory**: `roles.set`, `verify` (run the memory test, return results and measured timing), `read` (read-only view of scaled memory cells, like zooming in in the GUI). There is no command to write RAM. `rom.toggle` flips **one** ROM cell, the protocol equivalent of a click; there is no bulk or paste variant.
 - **tape**: `new`, `read` (view a tape's holes, like looking at it), `toggle` (one hole, the equivalent of a click), `loop` / `cut` (glue the ends together or cut them apart), `insert` / `remove` (put a tape into or take it out of a device)
-- **library**: `list`, `add`, `use`, `update`
+- **library**: `list`, `add`, `use`, `update` (chips and patterns, §4.2); `edit.array` places arrays
 - **state**: `save`, `load`, `list`, `delete` (save states; an agent can checkpoint before experiments and roll back)
 - **devices** — only what a person could do from outside the devices: `view` (lamps, nixies, LEDs, 7-seg), `printer.read` (teleprinter/teletype paper), `monitor.read` (`format`: `text` → rows of `#`/`.`; `png` → base64; plus status such as NO SIGNAL), `keyboard.type` (string), `keyboard.key` (named key, down/up), `serial.read` (terminal screen text), `serial.type`, `teletype.reader` / `teletype.punch` (switch on/off), `teletype.mode` (LINE / LOCAL), `perforator.mode` (ITA2 / row), `perforator.type` (characters, or rows of holes in row mode, key by key at mechanical speed), `switch.set`, `button.press`, `sequence` (a batch of device actions with delays, e.g. toggling a program in through a front panel)
 - **test**: `run` (a test bench → per-vector results)
@@ -759,18 +809,19 @@ Coordinates use the same physical units as the files (§4.4). Instance paths loo
 Each milestone ends with automated tests passing. The headless protocol comes first, so every feature is testable (and playable by Claude) before the GUI exists.
 
 - **M0 — Skeleton.** CMake, `core/` + `api/` + `clackworks --headless` with JSON Lines, cJSON vendored, unit-test runner, CI-friendly build on Linux/macOS/Windows.
-- **M1 — Tier 0 logic.** All element kinds (resistors, diodes, triodes, NMOS, PMOS, relay contacts and coils), loads (energised by current), resistance-based resolution, `X`, fights, shorts, power on/off with random initial state, event queue, `unit` timing. Tests: relay AND/OR/NOT and self-holding relay; diode AND/OR; triode inverter; NMOS-with-pull-up and CMOS gates; SR latch, D latch, master-slave flip-flop.
-- **M2 — Physical timing.** RC model, path resistance, wire length, transistor width, inertial delay; relay mechanical timing and bounce; diode level drop; hierarchical timing wheel from ps to seconds. Tests: MOS and tube **ring oscillators** scale with stage count and load; a relay buzzer oscillates at the expected rate; fan-out slows a gate; series NAND pull-down is slower than an inverter.
+- **M1 — Tier 0 logic.** All element kinds (resistors, diodes, triodes, NMOS, PMOS, relay contacts and coils), loads (resistive, energised by their share of the supply, with hysteresis, §5.4), resistance-based resolution, `X`, fights, shorts, power on/off with random initial state, event queue, `unit` timing. Tests: relay AND/OR/NOT and self-holding relay; diode AND/OR; triode inverter; NMOS-with-pull-up and CMOS gates; SR latch, D latch, master-slave flip-flop.
+- **M2 — Physical timing.** RC model, path resistance, wire length, transistor width, inertial delay; relay mechanical timing and bounce; diode level drop; hierarchical timing wheel from ps to seconds; all delay arithmetic in integer or fixed point. Tests: MOS and tube **ring oscillators** scale with stage count and load; a relay buzzer oscillates at the expected rate; fan-out slows a gate; series NAND pull-down is slower than an inverter.
 - **M3 — Hierarchy and files.** `.chip` read/write (canonical), chip instances, elaboration with instance paths, abstract nets, router, diagnostics, test benches.
+- **M3b — First playable (vertical slice).** A minimal SDL3 GUI and a thin slice of the career, to playtest the core loop (sell work → buy parts → build → the machine earns) and the feel of building with relays before investing in everything else. Contents: the era-0 desk with the stack of orders, typed answers (handwriting comes in M8c), the typewriter, one human computer, money; then a drawing board with era 1's relays, switches, buttons and lamps, live wire colours and relay clicks; and a first paying job: an operator running the player's front-panel relay adder from a minimal coding sheet. Economy numbers are placeholders. Built on the real core and command layer, not throwaway code; M8c and M9 grow it into the full game.
 - **M4 — Tier 1.** CCC partition, exhaustive extraction, rise/fall delays, gate-level event sim, mixed mode, equivalence tests against tier 0.
 - **M5 — Performance checkpoint (go/no-go).** Build a reference 8-bit transistor CPU entirely from `.chip` text files (with a test program; test code may preload memory through the core API — a test-harness-only function never exposed in the game or the protocol). Measure tiers 0 and 1. Implement tier 2 + STA, measure again. Compare with targets; adjust the tier-2 design if needed **before** going further. Also check that a reference relay machine runs comfortably in real time.
-- **M6 — Library, memory and special parts.** Personal chip library; memory pin roles, verification and timing measurement, scaled memories with physical timing scaling, ROM cell grid (diode and transistor), read-only cell viewing; `DELAYLINE` and `CORE`. Tests: a 16×8 transistor RAM verifies and a 64 KB scaled instance behaves identically on the same access patterns; a recirculating delay-line memory keeps its bits; a 4×4 core plane reads and restores.
+- **M6 — Library, memory and special parts.** Personal library of chips and patterns, array placement; memory pin roles, verification and timing measurement, scaled memories with physical timing scaling, ROM cell grid (diode and transistor), fuse PROM programmed by a circuit, read-only cell viewing; `DELAYLINE` and `CORE`. Tests: a 16×8 transistor RAM verifies and a 64 KB scaled instance behaves identically on the same access patterns; a recirculating delay-line memory keeps its bits; a 4×4 core plane reads and restores.
 - **M7 — Devices (headless).** All devices of §8 (including the key perforator and teletype local mode) except `SPIFLASH` and `SPEAKER`, tapes and the tape commands, datasheets — all usable through the protocol. Reference test designs: a relay machine printing on the teleprinter; a tape-reader loader; a UART that echoes serial input; a PS/2 receiver showing scancodes on LEDs; a video circuit drawing a test pattern on the monitor in LO mode in real time (fast mode).
 - **M7b — Save states.** Full snapshots, slots, quicksave, autosave, best-effort loading after design edits. Tests: save mid-program, load, continue → identical output to an uninterrupted run.
 - **M8 — MCP.** `--mcp`, tool set, image output for displays, attach to `--listen`. Claude can build and play end-to-end.
 - **M8b — Eras.** Era data files, era mode (including "all eras"), unlocking, era-legality checks, milestone checks (test bench and device milestones), milestone briefs and hints, integrated chips and process constants per era, historical notes (fact-checked).
-- **M8c — Career (headless).** Job types and generators with reference answers (including the era-0 difficulty ramp from `1+1` upwards), the handwriting recognizer with calibration templates (unit-tested on recorded strokes), money, shop and part prices, staff and their roles, coding sheets, premises and rent, the calendar, reputation, commissioning and earnings, contracts as milestones. Tests: a scripted career from pen and paper to a commissioned relay machine.
-- **M9 — GUI.** Career views (office with staff, desk, job board, shop, staff, premises, ledger), accessibility options, string files with English and French, editor onboarding tips, canvas editing, live values and part animations, sim controls, device windows with keyboard capture, era looks and sounds, panels.
+- **M8c — Career (headless).** Job types and generators with reference answers (including the era-0 difficulty ramp from `1+1` upwards), the handwriting recognizer with calibration templates (unit-tested on recorded strokes), money, shop and part prices, staff and their roles (including operators running front panels), the coding-sheet language, built machines as frozen snapshots (upgrade, copy), the office layer, premises and rent, the calendar, reputation, commissioning and earnings, contracts as milestones. Tests: a scripted career from pen and paper to a commissioned relay machine.
+- **M9 — Full GUI.** Grows the M3b GUI: career views (office with staff, desk, job board, shop, staff, premises, ledger), accessibility options, string files with English and French, editor onboarding tips, canvas editing, live values and part animations, sim controls, device windows with keyboard capture, era looks and sounds, panels.
 - **M10 — Polish.** `SPIFLASH`, `SPEAKER`, `CAP`/DRAM (§7.3), optional historical memories (Williams tube, magnetic drum), colour monitor variants, tube failures and relay wear, power/heat readout, rewind buffer, waveforms, timing overlay, Emscripten build, examples and docs.
 
 ---
@@ -791,8 +842,13 @@ Each milestone ends with automated tests passing. The headless protocol comes fi
 
 - **Milestone content and balance**, the **career economy** (pay, prices, wages, running costs, pacing between eras) and which realism options are on by default in career mode: to be settled by playtesting.
 - **Tier 2 details** after the M5 measurements (bit-parallel evaluation, multiple clock domains).
+- **The late game:** what jobs in eras 5–6 need a monitor, a keyboard or an assembler, so the endgame (your own tools) is tied to the career; and what "finishing" the game looks like (an end state, credits).
+- **Time and pacing** (§2.5): the one-clock proposal, human speeds, how jobs grow per era. The goal is fun; settle by playtesting, starting with M3b.
+- **The load model** (§5.4): validate the voltage-share thresholds and hysteresis against classic relay circuits (self-holding relays, series coils, sneak paths) in M1–M2. If it fails, the fallback is solving each group's node voltages exactly (groups are small, but diodes and triodes make it iterative, and it drifts toward analog simulation).
+- **Coding-sheet language** (§2.5): its exact syntax and what it can express.
+- **Punched-card tabulators** as an optional bridge between era 0 and era 1: they were the real business computing of the 1930s, programmed by wiring plugboards. Attractive, but needs many new devices.
 
-Decided (kept here for the record): the name is Clackworks; everything is shown top-down at real physical scale; all art is vector graphics drawn by code; interrupts are player-built; transistor width is hidden until era 4 or an advanced option; one transistor model for all eras, with the Williams tube and magnetic drum as optional later parts; colour monitors later; graphics and sounds generated by code; DRAM via the middle-value approach in §7.3.
+Decided (kept here for the record): the name is Clackworks; everything is shown top-down at real physical scale; all art is vector graphics drawn by code; interrupts are player-built; transistor width is hidden until era 5 or an advanced option; one transistor model for all eras, with the Williams tube and magnetic drum as optional later parts; colour monitors later; graphics and sounds generated by code; DRAM via the middle-value approach in §7.3; the audience is programmers and engineering students; integrated circuits are an era of their own (six eras plus era 0); programmable ROM arrives in era 5 as a fuse PROM the player's own machine programs; there are no "programmer" staff; built machines are frozen snapshots (upgrades pay for added parts, copies pay full price); scum-saving is allowed; the office is a non-electrical layer above the machine designs; the library holds chips and patterns; reference designs load only in debug mode; simulation arithmetic is integer or fixed point.
 
 ---
 
@@ -801,8 +857,9 @@ Decided (kept here for the record): the name is Clackworks; everything is shown 
 Candidates for milestone and era notes. Each must be fact-checked against good sources before it ships; dates and figures here are from memory.
 
 - **Prologue:** Pascal's and Leibniz's calculators (1600s); Jacquard's loom programmed by punched cards (1804), the cards cut by hand from patterns drawn on squared paper; Babbage's Analytical Engine design (1830s) and Ada Lovelace's program for it (1843); Baudot's telegraph code (1870s), which gave its name to the "baud"; Hollerith's census tabulators (1890), reportedly inspired by train conductors punching tickets, and the company that became IBM; Kelvin's tide predictors and Bush's differential analyzer (1931); Turing's 1936 paper.
-- **Era 1:** Stibitz's relay adder on his kitchen table (1937, the "Model K"); Zuse's Z1 (1938, sliding metal plates) and Z3 (1941, relays, programs punched on old 35 mm film, used for aircraft wing calculations, destroyed in a 1943 bombing raid); Stibitz's 1940 demonstration of the Complex Number Calculator by teletype over a telephone line — the first remote computing; the Harvard Mark I (1944), its tape loops glued end to end to repeat calculations, Grace Hopper among its first programmers, Manhattan Project calculations; the moth found in a relay of the Harvard Mark II in 1947 and taped into the logbook as the "first actual case of bug being found"; ITA2 and the LETTERS/FIGURES shift.
-- **Era 2:** Colossus (1943–44, code breaking); ENIAC (1945) and its many thousands of tubes, with burnt-out tubes replaced constantly; mercury delay-line memory; EDSAC (1949) printing a table of squares as its first program; Whirlwind and magnetic core memory (early 1950s); diode-matrix ROMs.
-- **Era 3:** the transistor (Bell Labs, 1947); early transistor computers (TX-0, 1956); the integrated circuit (Kilby and Noyce, 1958–59); minicomputers with front panels and paper tape; ASCII (1963) and the Teletype Model 33; why text files end lines with CR + LF; why ASCII DEL is all ones (punching over mistakes on tape); "tty".
-- **Era 4:** the first commercial DRAM (Intel 1103, 1970); the first microprocessor (Intel 4004, 1971); CRT terminals; home computer kits and monitor programs in ROM; CMOS.
-- **Era 5:** home and personal computers of the 1980s; the PS/2 keyboard (1987); self-hosting tools and the bootstrapping of compilers.
+- **Era 1:** Stibitz's relay adder on his kitchen table (1937, the "Model K"); Zuse's Z1 (1938, sliding metal plates) and Z3 (1941, relays, programs punched on old 35 mm film, used for aircraft wing calculations, destroyed in a 1943 bombing raid); Stibitz's 1940 demonstration of the Complex Number Calculator by teletype over a telephone line — the first remote computing; the Harvard Mark I (1944), its tape loops glued end to end to repeat calculations, Grace Hopper among its first programmers, Manhattan Project calculations; the Mark I's constants set by hand on banks of dial switches; the moth found in a relay of the Harvard Mark II in 1947 and taped into the logbook as the "first actual case of bug being found"; ITA2 and the LETTERS/FIGURES shift.
+- **Era 2:** Colossus (1943–44, code breaking); ENIAC (1945) and its many thousands of tubes, with burnt-out tubes replaced constantly; mercury delay-line memory; EDSAC (1949) printing a table of squares as its first program, its bootstrap ("initial orders") hard-wired on telephone stepping switches; Whirlwind and magnetic core memory (early 1950s); diode-matrix ROMs.
+- **Era 3:** the transistor (Bell Labs, 1947); early transistor computers (TX-0, 1956) and front panels with rows of lamps and switches.
+- **Era 4:** the integrated circuit (Kilby and Noyce, 1958–59) and its spread through the 1960s; minicomputers with front panels and paper tape; ASCII (1963) and the Teletype Model 33; why text files end lines with CR + LF; why ASCII DEL is all ones (punching over mistakes on tape); "tty".
+- **Era 5:** the first commercial DRAM (Intel 1103, 1970); the first microprocessor (Intel 4004, 1971); programmable ROM (the PROM, invented in 1956 for military use; fusible-link PROMs sold from around 1970; Intel's UV-erasable EPROM, 1971); CRT terminals; home computer kits and monitor programs in ROM; CMOS.
+- **Era 6:** home and personal computers of the 1980s; the PS/2 keyboard (1987); self-hosting tools and the bootstrapping of compilers.
