@@ -20,7 +20,10 @@ typedef struct {
 
 static const Suite suites[] = {
     {"commands", suite_commands},
+    {"eventq", suite_eventq},
     {"jsonl", suite_jsonl},
+    {"relay", suite_relay},
+    {"switch", suite_switch},
 };
 enum { SUITE_COUNT = sizeof suites / sizeof suites[0] };
 

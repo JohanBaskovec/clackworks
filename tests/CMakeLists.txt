@@ -3,10 +3,14 @@ add_executable(unit_tests
     unit/test_main.c
     unit/testlib.c
     unit/test_commands.c
-    unit/test_jsonl.c)
+    unit/test_jsonl.c
+    unit/circuits.c
+    unit/test_switch.c
+    unit/test_relay.c
+    unit/test_eventq.c)
 target_link_libraries(unit_tests PRIVATE clack_api clack_warnings)
 
-foreach(suite IN ITEMS commands jsonl)
+foreach(suite IN ITEMS commands eventq jsonl switch relay)
     add_test(NAME unit.${suite} COMMAND unit_tests ${suite})
 endforeach()
 

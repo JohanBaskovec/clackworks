@@ -3,6 +3,9 @@
 #define CLACK_TEST_SUITES_H
 
 void suite_commands(void);
+void suite_eventq(void);
 void suite_jsonl(void);
+void suite_relay(void);
+void suite_switch(void);
 
 #endif

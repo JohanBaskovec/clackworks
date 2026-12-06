@@ -73,7 +73,11 @@ target_include_directories(cjson PUBLIC third_party/cjson)
 # libclack
 
 add_library(clack_core STATIC
-    core/version.c)
+    core/version.c
+    core/netlist.c
+    core/eventq.c
+    core/sim.c
+    core/sim_switch.c)
 target_include_directories(clack_core PUBLIC
     core
     ${CMAKE_BINARY_DIR}/generated)
