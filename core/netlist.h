@@ -1,8 +1,8 @@
 /*
  * The flat netlist: nodes (wires) and the basic elements between them.
  *
- * This is what the simulator runs. Later, elaboration (M3) will flatten the
- * player's chips into a netlist; for now tests build netlists directly with
+ * This is what the simulator runs. Elaboration (elaborate.h) flattens the
+ * player's chips into a netlist; tests also build netlists directly with
  * these functions.
  *
  * Conventions:
@@ -53,9 +53,10 @@ uint32_t clack_netlist_node_count(const ClackNetlist *nl);
 const char *clack_netlist_node_name(const ClackNetlist *nl, ClackNode node);
 
 /* Physical length of a node's wiring in nanometres (default 0). Long wires
- * add capacitance and propagation time (design.md §5.5). Elaboration (M3)
- * will compute it from the layout. */
+ * add capacitance and propagation time (design.md §5.5). Elaboration
+ * computes it from the layout. */
 bool clack_netlist_set_length(ClackNetlist *nl, ClackNode node, uint64_t nm);
+uint64_t clack_netlist_node_length(const ClackNetlist *nl, ClackNode node);
 
 /*
  * Marks a node as an input: something outside the circuit (a test bench, and

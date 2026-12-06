@@ -131,6 +131,11 @@ bool clack_netlist_set_length(ClackNetlist *nl, ClackNode node, uint64_t nm)
     return true;
 }
 
+uint64_t clack_netlist_node_length(const ClackNetlist *nl, ClackNode node)
+{
+    return node < nl->node_count ? nl->length_nm[node] : 0;
+}
+
 bool clack_netlist_mark_input(ClackNetlist *nl, ClackNode node)
 {
     if (!check_node(nl, node, "input"))

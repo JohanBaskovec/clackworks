@@ -4,6 +4,7 @@
 
 void suite_chipfile(void);
 void suite_commands(void);
+void suite_elaborate(void);
 void suite_eventq(void);
 void suite_jsonl(void);
 void suite_relay(void);
