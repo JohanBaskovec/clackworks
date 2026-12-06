@@ -92,7 +92,7 @@ CMD(clack_cmd_project_open)
     if (!clack_project_load(path, &p, &pe))
         return project_error(err, &pe);
     if (p->career_text) {
-        ClackDataError de;
+        ClackDataError de = {0};
         p->career = s->career_data ? clack_career_read(s->career_data, p->career_text, &de)
                                    : NULL;
         if (!p->career) {

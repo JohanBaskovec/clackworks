@@ -250,6 +250,7 @@ CMD(clack_cmd_career_job_answer)
         if (page ? c->stack[i].id == page : i == c->n_stack - 1)
             pg = &c->stack[i];
     ClackPage copy;
+    memset(&copy, 0, sizeof copy);
     if (pg)
         copy = *pg;
     bool right = false;
